@@ -28,7 +28,7 @@ export default async function HomePage() {
   ];
 
   return (
-    <AppShell profile={profile} title={`Hi ${profile.full_name.split(" ")[0]}`}>
+    <AppShell profile={profile} title={`Hi ${profile.full_name}`}>
       <div className="grid gap-3 sm:grid-cols-2">
         {tiles
           .filter((t) => t.show)
