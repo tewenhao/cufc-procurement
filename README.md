@@ -61,7 +61,7 @@ Sign in at `/login`, then add Sky, Ali and others from the People page.
 
 ### 4. Deploy
 
-Import the GitHub repo into [Vercel](https://vercel.com), add the four variables from `.env.example` (with `NEXT_PUBLIC_SITE_URL` set to the Vercel URL), and deploy.
+Import the GitHub repo into [Vercel](https://vercel.com), add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, and deploy. `NEXT_PUBLIC_SITE_URL` can stay unset; the app uses Vercel's production domain. Then in Supabase **Authentication > URL Configuration**, set Site URL to the Vercel URL and add `https://<your-vercel-domain>/**` to Redirect URLs.
 
 ## Database tests
 
