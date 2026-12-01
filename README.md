@@ -1,0 +1,77 @@
+# CUFC procurement system
+
+A mobile web app for the Cambridge University Fencing Club armoury. Armourers request kit, an agent researches suppliers, the treasurer approves every purchase, and every change lands in a tamper-evident audit log.
+
+Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8gcGmwESUe9YQp)
+
+## What's built (slice 1)
+
+- Sign-in with an emailed code (or link), for people an officer has added. Sessions persist.
+- Roles: armourer, treasurer, member. Officers add people and change roles on the People page.
+- Supplier directory with club-wide favourites, seeded with UNIC and STM Fencing.
+- The full database for later slices: requests, listings, orders, enquiries, terms.
+- Workflow rules in the database: only the treasurer can approve or reject, payment needs a receipt, only the treasurer marks reimbursements, listings never change.
+- Append-only, hash-chained audit log written by triggers, with a tamper check on the Activity page.
+- Installable as an app (PWA manifest and icons).
+
+Next: slice 2 (requests, research agent, shortlist), then slice 3 (approval, receipts, reimbursement, notifications).
+
+## Stack
+
+Next.js 16 (App Router) · Supabase (Postgres, Auth, Storage) · Tailwind CSS 4 · Vercel. The research agent will run as a separate worker using the Claude API.
+
+## Setup
+
+### 1. Supabase
+
+1. Create a project at [supabase.com](https://supabase.com). Region: London (eu-west-2).
+2. Apply the migrations. Either install the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) and run:
+
+   ```bash
+   supabase init            # first time only; creates supabase/config.toml
+   supabase link --project-ref <your-project-ref>
+   supabase db push
+   ```
+
+   or paste each file in `supabase/migrations/` into the SQL editor, in name order.
+3. **Authentication > Sign In / Providers > Email:** keep Email enabled. Turn **off** "Allow new users to sign up" so only people added in the app can sign in.
+4. **Authentication > Email Templates > Magic Link:** replace the body with `supabase/templates/magic-link.html`. This puts the sign-in code in the email, which iPhone users need when the app is installed on the home screen.
+5. **Authentication > URL Configuration:** set Site URL to your deployed URL and add `http://localhost:3000/**` to Redirect URLs.
+6. Supabase's built-in email sender is rate-limited (a few emails an hour). Fine for testing; add a custom SMTP sender (e.g. Resend) before the club uses it.
+
+### 2. Run locally
+
+```bash
+cp .env.example .env.local   # fill in from Project Settings > API
+npm install
+npm run dev
+```
+
+### 3. Create the first armourer
+
+Sign-ups are off, so add yourself once in the Supabase dashboard: **Authentication > Users > Add user > Create new user**, with your email and "Auto confirm" ticked. Then in the SQL editor:
+
+```sql
+update public.profiles
+set role = 'armourer', full_name = 'En Hao Tew', delivery_name = 'En Hao Tew'
+where email = 'you@example.com';
+```
+
+Sign in at `/login`, then add Sky, Ali and others from the People page.
+
+### 4. Deploy
+
+Import the GitHub repo into [Vercel](https://vercel.com), add the four variables from `.env.example` (with `NEXT_PUBLIC_SITE_URL` set to the Vercel URL), and deploy.
+
+## Database tests
+
+`scripts/test-db.sh` applies the migrations to a throwaway local Postgres and runs the workflow and audit checks in `supabase/tests/`. Every "blocked as expected" line is a passing check.
+
+```bash
+PGHOST=localhost PGUSER=postgres ./scripts/test-db.sh
+```
+
+## Notes
+
+- The service-role key is only used to create accounts (`src/lib/supabase/admin.ts`). Everything else runs as the signed-in user, so row-level security applies.
+- Delivery address: University of Cambridge Sports Centre, Philippa Fawcett Drive, Cambridge CB3 0AS. Recipient is the ordering armourer's delivery name.

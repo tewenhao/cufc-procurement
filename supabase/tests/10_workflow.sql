@@ -1,0 +1,84 @@
+-- Workflow and audit tests. Run with scripts/test-db.sh against a throwaway database.
+\set ON_ERROR_STOP 1
+-- people
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000000e1','enhao@example.com','{"full_name":"En Hao Tew"}'),
+ ('00000000-0000-0000-0000-0000000000a1','ali@example.com','{}'),
+ ('00000000-0000-0000-0000-0000000000b1','rudi@example.com','{}');
+update profiles set role='armourer', delivery_name='En Hao Tew' where email='enhao@example.com';
+update profiles set role='treasurer' where email='ali@example.com';
+select email, full_name, role from profiles order by email;
+
+create function pg_temp.act(p_uid text, p_sql text, p_expect_fail boolean default false) returns text language plpgsql as $$
+declare r text;
+begin
+  begin
+    perform set_config('request.jwt.claim.sub', p_uid, true);
+    if p_uid = '' then execute 'set local role service_role'; else execute 'set local role authenticated'; end if;
+    execute p_sql;
+    execute 'reset role';
+    perform set_config('request.jwt.claim.sub', '', true);
+    r := case when p_expect_fail then 'UNEXPECTED SUCCESS' else 'ok' end;
+    if p_expect_fail then raise exception 'unexpected: %', p_sql; end if;
+    return r;
+  exception when others then
+    if p_expect_fail and sqlerrm not like 'unexpected:%' then
+      return 'blocked as expected: ' || sqlerrm;
+    end if;
+    raise;
+  end;
+end $$;
+\set E '00000000-0000-0000-0000-0000000000e1'
+\set A '00000000-0000-0000-0000-0000000000a1'
+\set R '00000000-0000-0000-0000-0000000000b1'
+
+select pg_temp.act(:'R', $$update profiles set role='armourer' where email='rudi@example.com'$$, true) as rudi_self_promote;
+select pg_temp.act(:'R', $$insert into suppliers(name) values ('Rudi Co')$$, true) as member_add_supplier;
+select pg_temp.act(:'R', $$insert into requests(kind,status,requester_id,item,quantity) values ('request','approved','00000000-0000-0000-0000-0000000000b1','New masks',2)$$) as member_suggest;
+select kind, status, item from requests;
+select pg_temp.act(:'E', $$update requests set status='researching' where item='New masks'$$) as armourer_accepts;
+select pg_temp.act(:'E', $$update requests set status='shortlisted' where item='New masks'$$) as armourer_shortlists;
+select pg_temp.act(:'E', $$insert into listings(request_id, supplier_id, supplier_name, title, unit_price, landed_unit_gbp, reason) select r.id, s.id, s.name, 'FIE mask', 120, 126, 'Matches size and FIE rating' from requests r, suppliers s where s.name='STM Fencing'$$) as armourer_adds_listing;
+select pg_temp.act(:'E', $$update listings set unit_price=1$$, true) as listing_edit;
+select pg_temp.act(:'E', $$update requests set status='awaiting_approval'$$, true) as approval_without_order;
+select pg_temp.act(:'E', $$insert into orders(request_id, listing_id, quantity, submitted_by) select r.id, l.id, 2, '00000000-0000-0000-0000-0000000000e1' from requests r join listings l on l.request_id=r.id$$) as pick_option;
+select pg_temp.act(:'E', $$update requests set status='awaiting_approval'$$) as send_for_approval;
+select pg_temp.act(:'E', $$update requests set status='approved'$$, true) as armourer_self_approve;
+select pg_temp.act(:'E', $$update orders set approved_by='00000000-0000-0000-0000-0000000000e1'$$, true) as forge_approval;
+select pg_temp.act('', $$update requests set status='approved'$$, true) as server_approve;
+select pg_temp.act(:'E', $$update orders set payment_status='paid', payer_id='00000000-0000-0000-0000-0000000000e1', amount_paid_gbp=252, receipt_path='r.pdf'$$, true) as pay_before_approval;
+select pg_temp.act(:'A', $$update requests set status='approved'$$) as treasurer_approves;
+select approved_by = :'A'::uuid as stamped_by_ali, approved_at is not null as stamped_time from orders;
+select pg_temp.act(:'E', $$update orders set listing_id=listing_id, quantity=5$$, true) as change_qty_after_approval;
+select pg_temp.act(:'E', $$update orders set payment_status='paid', payer_id='00000000-0000-0000-0000-0000000000e1', amount_paid_gbp=252$$, true) as pay_without_receipt;
+select pg_temp.act(:'E', $$update orders set payment_status='paid', payer_id='00000000-0000-0000-0000-0000000000e1', amount_paid_gbp=252, receipt_path='receipts/x.pdf'$$) as pay_with_receipt;
+select pg_temp.act(:'E', $$update orders set payment_status='reimbursed'$$, true) as armourer_reimburses;
+select pg_temp.act(:'A', $$update orders set payment_status='reimbursed'$$) as treasurer_reimburses;
+select pg_temp.act(:'E', $$update orders set delivery_status='received'$$) as received;
+select payment_status, reimbursed_by = :'A'::uuid as reimb_by_ali, delivery_status, received_by = :'E'::uuid as recv_by_enhao from orders;
+
+-- visibility
+select pg_temp.act(:'R', $q$do $x$ begin if (select count(*) from audit_events) <> 0 then raise exception 'member sees audit'; end if; if (select count(*) from requests) <> 1 then raise exception 'member cannot see approved'; end if; end $x$$q$) as member_visibility;
+select pg_temp.act(:'E', $$insert into audit_events(actor_kind,event_type,entity_table,hash) values ('person','fake','x','h')$$, true) as forge_audit;
+select pg_temp.act(:'E', $q$do $x$ begin if (select count(*) from audit_events) = 0 then raise exception 'officer cannot read audit'; end if; end $x$$q$) as officer_reads_audit;
+
+-- server/agent path
+insert into auth.users (id,email) values ('00000000-0000-0000-0000-0000000000c1','sky@example.com');
+update profiles set role='armourer' where email='sky@example.com';
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1', $$insert into requests(item) values ('Foil blades')$$) as sky_request;
+select kind, status from requests where item='Foil blades';
+select pg_temp.act('', $q$do $x$ begin perform set_config('app.actor_kind','agent',true); update requests set status='shortlisted' where item='Foil blades'; end $x$$q$) as agent_shortlists;
+select pg_temp.act('', $$update requests set status='awaiting_approval' where item='Foil blades'$$, true) as agent_overreach;
+
+-- audit integrity
+select event_type, actor_kind from audit_events order by id;
+select public.verify_audit_chain() as broken_at_before_tamper;
+select pg_temp.act(:'E', $$update audit_events set details='{}'$$, true) as officer_edits_audit;
+do $$ begin update audit_events set details='{}' where id=3; raise exception 'owner update allowed!'; exception when insufficient_privilege then raise notice 'owner update blocked: %', sqlerrm; end $$;
+do $$ begin truncate audit_events; raise exception 'truncate allowed!'; exception when insufficient_privilege then raise notice 'truncate blocked'; end $$;
+alter table audit_events disable trigger audit_events_no_update;
+update audit_events set details = '{"tampered":true}' where id = 5;
+alter table audit_events enable trigger audit_events_no_update;
+select public.verify_audit_chain() as broken_at_after_tamper;
+insert into terms(name, starts_on, ends_on) values ('Test term', current_date - 10, current_date + 10);
+select name, spent_gbp, orders_paid from term_spend;

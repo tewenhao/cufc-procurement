@@ -1,0 +1,26 @@
+@AGENTS.md
+
+# CUFC procurement system
+
+Spec: https://claude.ai/artifact/W2g2958H8gcGmwESUe9YQp (decisions, data model, flow). README.md has setup.
+
+## Principles
+
+- The agent proposes; people approve and pay. Nothing is bought automatically.
+- Every purchase is approved by the treasurer. The database enforces this (`guard_request_update`); never work around it in app code.
+- The audit log is append-only and hash-chained, written only by triggers via `public.log_event`. Never write to it from the app.
+- Listings are write-once: they record what was seen at research time.
+- Queries run as the signed-in user (`src/lib/supabase/server.ts`) so RLS applies. The admin client is only for creating accounts.
+
+## Conventions
+
+- Next.js 16: `proxy.ts` (not middleware), async `params`/`searchParams`/`cookies()`. Cache Components is off.
+- Server actions validate with zod and return `ActionState` (`{ error }` or `{ ok }`); check roles with `checkRole`.
+- Mobile first. Plain, short UI copy in British English.
+- Schema changes: add a new file in `supabase/migrations/`, update `src/lib/types.ts`, extend `supabase/tests/10_workflow.sql`, run `scripts/test-db.sh`.
+
+## Checks before committing
+
+```bash
+npx tsc --noEmit && npx eslint . && npx next build
+```
