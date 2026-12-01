@@ -82,3 +82,25 @@ alter table audit_events enable trigger audit_events_no_update;
 select public.verify_audit_chain() as broken_at_after_tamper;
 insert into terms(name, starts_on, ends_on) values ('Test term', current_date - 10, current_date + 10);
 select name, spent_gbp, orders_paid from term_spend;
+
+-- research fields: the agent (no signed-in user) records progress, adds
+-- listings with evidence, and moves the request to shortlisted.
+select pg_temp.act('00000000-0000-0000-0000-0000000000c1', $$insert into requests(item, quantity) values ('Body wires', 4)$$) as sky_requests_wires;
+select pg_temp.act('', $q$do $x$ begin
+  perform set_config('app.actor_kind','agent',true);
+  update requests set research_started_at = now() where item = 'Body wires';
+  insert into listings(request_id, supplier_name, title, unit_price, landed_unit_gbp, reason, region, evidence, model_version)
+    select id, 'Some Shop', 'Foil body wire', 12, 14.5, 'Foil, FIE-style plug', 'UK', 'Price £12.00, in stock', 'test-model' from requests where item = 'Body wires';
+  update requests set status = 'shortlisted', research_finished_at = now(), research_summary = 'One option found' where item = 'Body wires';
+end $x$$q$) as agent_records_research;
+select status, research_summary, research_finished_at is not null as finished from requests where item = 'Body wires';
+select pg_temp.act(:'R', $$update requests set research_error = 'x' where item = 'Body wires'$$) as member_edit_attempt;
+select research_error is null as member_edit_had_no_effect from requests where item = 'Body wires';
+select pg_temp.act(:'E', $$update requests set status = 'researching', research_started_at = now(), research_error = null where item = 'Body wires'$$) as armourer_reruns_research;
+-- a service-role write with no user is logged as the agent
+select pg_temp.act('', $q$do $x$ begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update requests set research_summary = 'Agent note' where item = 'Body wires';
+end $x$$q$) as service_role_write;
+select actor_kind from audit_events order by id desc limit 1;
+select public.verify_audit_chain() = 5 as still_flags_the_entry_tampered_above;

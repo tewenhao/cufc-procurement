@@ -4,7 +4,16 @@ A mobile web app for the Cambridge University Fencing Club armoury. Armourers re
 
 Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8gcGmwESUe9YQp)
 
-## What's built (slice 1)
+## What's built
+
+### Slice 2: requests and research
+
+- Armourers raise requests (item, specs, quantity, budget, deadline, preferred and avoided suppliers). Members suggest items; armourers accept or decline.
+- The research agent (Claude with web search and web fetch) searches starred suppliers first, then other UK and EU shops, and saves up to 8 options with landed GBP price, match score, reason and the text it saw on the page. New shops are added to the supplier directory as "found by the agent".
+- The shortlist sorts by match or price and filters by region, stock and starred suppliers. Armourers pick an option and quantity and send it to the treasurer, who approves or rejects with a reason.
+- Research runs after the response (`after()` with `maxDuration = 300`), so pages stay fast; the request page refreshes until results arrive and offers a retry if it stalls.
+
+### Slice 1
 
 - Sign-in with an emailed code (or link), for people an officer has added. Sessions persist.
 - Roles: armourer, treasurer, member. Officers add people and change roles on the People page.
@@ -14,7 +23,7 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - Append-only, hash-chained audit log written by triggers, with a tamper check on the Activity page.
 - Installable as an app (PWA manifest and icons).
 
-Next: slice 2 (requests, research agent, shortlist), then slice 3 (approval, receipts, reimbursement, notifications).
+Next: slice 3 (payment, receipts, reimbursement, received, notifications).
 
 ## Stack
 
@@ -38,6 +47,10 @@ Next.js 16 (App Router) · Supabase (Postgres, Auth, Storage) · Tailwind CSS 4 
 4. **Authentication > Email Templates > Magic Link:** replace the body with `supabase/templates/magic-link.html`. This puts the sign-in code in the email, which iPhone users need when the app is installed on the home screen.
 5. **Authentication > URL Configuration:** set Site URL to your deployed URL and add `http://localhost:3000/**` to Redirect URLs.
 6. Supabase's built-in email sender is rate-limited (a few emails an hour). Fine for testing; add a custom SMTP sender (e.g. Resend) before the club uses it.
+
+### Research agent
+
+Create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `.env.local` and in Vercel. Set a monthly spend limit in the Console. Without the key, requests are saved but research reports that it isn't set up.
 
 ### 2. Run locally
 

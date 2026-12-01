@@ -50,3 +50,85 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const REGIONS: SupplierRegion[] = ["UK", "EU", "China", "Other"];
+
+export type RequestStatus =
+  | "suggested"
+  | "researching"
+  | "shortlisted"
+  | "awaiting_approval"
+  | "approved"
+  | "declined"
+  | "rejected"
+  | "cancelled";
+
+export const STATUS_LABELS: Record<RequestStatus, string> = {
+  suggested: "Suggestion",
+  researching: "Researching",
+  shortlisted: "Options ready",
+  awaiting_approval: "Awaiting approval",
+  approved: "Approved",
+  declined: "Declined",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
+
+export const OPEN_STATUSES: RequestStatus[] = [
+  "suggested",
+  "researching",
+  "shortlisted",
+  "awaiting_approval",
+];
+
+export type ProcurementRequest = {
+  id: string;
+  kind: "request" | "suggestion";
+  requester_id: string;
+  item: string;
+  specs: string | null;
+  quantity: number;
+  budget_gbp: number | null;
+  needed_by: string | null;
+  preferred_supplier_ids: string[];
+  blocked_supplier_ids: string[];
+  status: RequestStatus;
+  status_note: string | null;
+  research_started_at: string | null;
+  research_finished_at: string | null;
+  research_summary: string | null;
+  research_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Listing = {
+  id: string;
+  request_id: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  title: string;
+  url: string | null;
+  currency: string;
+  unit_price: number;
+  shipping_gbp: number;
+  tax_estimate_gbp: number;
+  landed_unit_gbp: number;
+  in_stock: boolean | null;
+  delivery_estimate: string | null;
+  region: SupplierRegion | null;
+  match_score: number | null;
+  reason: string;
+  evidence: string | null;
+  model_version: string | null;
+  found_at: string;
+};
+
+export type Order = {
+  id: string;
+  request_id: string;
+  listing_id: string;
+  quantity: number;
+  submitted_by: string;
+  submitted_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+};

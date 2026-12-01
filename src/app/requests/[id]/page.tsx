@@ -1,0 +1,294 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AppShell } from "@/components/app-shell";
+import { StatusBadge, gbp } from "@/components/status-badge";
+import { requireProfile } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import type { Listing, Order, ProcurementRequest } from "@/lib/types";
+import {
+  acceptSuggestion,
+  approveRequest,
+  cancelRequest,
+  declineSuggestion,
+  pickOption,
+  rejectRequest,
+  rerunResearch,
+  withdrawFromApproval,
+} from "../actions";
+import { ActionButton, AutoRefresh, NoteForm } from "./controls";
+import { Shortlist } from "./shortlist";
+
+export const metadata: Metadata = { title: "Request" };
+
+// Accepting a suggestion or re-running research starts the agent, which can
+// take a few minutes.
+export const maxDuration = 300;
+
+// After this long without a result, offer to retry.
+const STALL_MINUTES = 6;
+
+// Server-side check, run once per request for the page.
+function researchStalled(request: ProcurementRequest): boolean {
+  if (request.status !== "researching") return false;
+  if (request.research_error !== null) return true;
+  if (!request.research_started_at) {
+    // Research was scheduled but never reported back.
+    return Date.now() - new Date(request.updated_at).getTime() > 2 * 60_000;
+  }
+  const age = Date.now() - new Date(request.research_started_at).getTime();
+  return age > STALL_MINUTES * 60_000;
+}
+
+const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Europe/London",
+});
+
+export default async function RequestPage({ params }: PageProps<"/requests/[id]">) {
+  const { id } = await params;
+  const profile = await requireProfile();
+  const supabase = await createClient();
+
+  const { data } = await supabase.from("requests").select("*").eq("id", id).maybeSingle();
+  if (!data) notFound();
+  const request = data as ProcurementRequest;
+
+  const [{ data: listingRows }, { data: orderRow }, { data: people }, { data: supplierRows }] =
+    await Promise.all([
+      supabase.from("listings").select("*").eq("request_id", id).order("found_at"),
+      supabase.from("orders").select("*").eq("request_id", id).maybeSingle(),
+      supabase.from("profiles").select("id, full_name"),
+      supabase.from("suppliers").select("id, name, is_favourite"),
+    ]);
+
+  const names = new Map((people ?? []).map((p) => [p.id as string, p.full_name as string]));
+  const supplierNames = new Map((supplierRows ?? []).map((s) => [s.id as string, s.name as string]));
+  const favouriteIds = (supplierRows ?? []).filter((s) => s.is_favourite).map((s) => s.id as string);
+  const listings = (listingRows ?? []) as Listing[];
+  const order = (orderRow ?? null) as Order | null;
+  const chosen = order ? listings.find((l) => l.id === order.listing_id) ?? null : null;
+
+  // Show the latest research run; earlier runs stay in the audit log.
+  const since = request.research_started_at;
+  const latest = since ? listings.filter((l) => l.found_at >= since) : listings;
+  const shortlistRows = latest.length ? latest : listings;
+
+  const isArmourer = profile.role === "armourer";
+  const isTreasurer = profile.role === "treasurer";
+  const isRequester = request.requester_id === profile.id;
+  const stalled = researchStalled(request);
+
+  const id_ = request.id;
+
+  return (
+    <AppShell profile={profile} title={request.item}>
+      <p className="-mt-3 mb-4 text-sm text-neutral-600">
+        <Link href="/requests" className="hover:underline">
+          Requests
+        </Link>{" "}
+        · {request.kind === "suggestion" ? "Suggested" : "Requested"} by{" "}
+        {names.get(request.requester_id) ?? "someone"} on {timeFmt.format(new Date(request.created_at))}
+      </p>
+
+      <section className="card mb-4 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <StatusBadge status={request.status} />
+          {request.needed_by && (
+            <span className="text-sm text-neutral-600">
+              Needed by {new Date(request.needed_by).toLocaleDateString("en-GB")}
+            </span>
+          )}
+        </div>
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <div>
+            <dt className="text-neutral-500">Quantity</dt>
+            <dd>{request.quantity}</dd>
+          </div>
+          <div>
+            <dt className="text-neutral-500">Budget</dt>
+            <dd>{request.budget_gbp != null ? gbp.format(request.budget_gbp) : "Not set"}</dd>
+          </div>
+        </dl>
+        {request.specs && <p className="whitespace-pre-line text-sm">{request.specs}</p>}
+        {(request.preferred_supplier_ids.length > 0 || request.blocked_supplier_ids.length > 0) && (
+          <p className="text-sm text-neutral-600">
+            {request.preferred_supplier_ids.length > 0 &&
+              `Prefer: ${request.preferred_supplier_ids.map((s) => supplierNames.get(s)).filter(Boolean).join(", ")}. `}
+            {request.blocked_supplier_ids.length > 0 &&
+              `Avoid: ${request.blocked_supplier_ids.map((s) => supplierNames.get(s)).filter(Boolean).join(", ")}.`}
+          </p>
+        )}
+        {request.status_note && (
+          <p className="rounded-md bg-neutral-50 p-2 text-sm">
+            <span className="font-medium">Note:</span> {request.status_note}
+          </p>
+        )}
+      </section>
+
+      {/* Suggestion triage */}
+      {request.status === "suggested" && (
+        <section className="mb-4 flex flex-wrap items-start gap-2">
+          {isArmourer ? (
+            <>
+              <ActionButton
+                action={acceptSuggestion.bind(null, id_)}
+                label="Accept and research"
+                pendingLabel="Starting…"
+                variant="primary"
+              />
+              <NoteForm
+                action={declineSuggestion.bind(null, id_)}
+                label="Decline"
+                placeholder="Reason (optional), e.g. we have spares"
+              />
+            </>
+          ) : (
+            <p className="text-sm text-neutral-600">Waiting for an armourer to look at this.</p>
+          )}
+          {isRequester && !isArmourer && (
+            <ActionButton
+              action={cancelRequest.bind(null, id_)}
+              label="Withdraw suggestion"
+              variant="ghost"
+              confirm="Withdraw this suggestion?"
+            />
+          )}
+        </section>
+      )}
+
+      {/* Research in progress */}
+      {request.status === "researching" && (
+        <section className="card mb-4 space-y-2">
+          {stalled ? (
+            <>
+              <p className="text-sm text-red-800">
+                {request.research_error ?? "Research is taking longer than expected."}
+              </p>
+              {isArmourer && (
+                <ActionButton action={rerunResearch.bind(null, id_)} label="Try again" variant="primary" />
+              )}
+            </>
+          ) : (
+            <>
+              <AutoRefresh />
+              <p className="text-sm">
+                <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-sky-500" />
+                Searching suppliers. This usually takes one to three minutes. You can leave this page.
+              </p>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* Research outcome */}
+      {request.research_summary && request.status !== "researching" && (
+        <p className="mb-3 text-sm text-neutral-700">
+          <span className="font-medium">Agent&apos;s note:</span> {request.research_summary}
+        </p>
+      )}
+
+      {/* Options to pick from */}
+      {request.status === "shortlisted" && (
+        <section className="mb-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-medium">Options</h2>
+            {isArmourer && (
+              <ActionButton
+                action={rerunResearch.bind(null, id_)}
+                label="Search again"
+                variant="ghost"
+                confirm="Run the research again?"
+              />
+            )}
+          </div>
+          <Shortlist
+            listings={shortlistRows}
+            favouriteSupplierIds={favouriteIds}
+            quantity={order?.quantity ?? request.quantity}
+            budget={request.budget_gbp}
+            canPick={isArmourer}
+            chosenListingId={order?.listing_id ?? null}
+            pickAction={pickOption.bind(null, id_)}
+          />
+        </section>
+      )}
+
+      {/* Chosen option, during and after approval */}
+      {chosen && order && ["awaiting_approval", "approved", "rejected"].includes(request.status) && (
+        <section className="card mb-4 space-y-2">
+          <h2 className="font-medium">Chosen option</h2>
+          <p className="text-sm">
+            {chosen.url ? (
+              <a href={chosen.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                {chosen.title}
+              </a>
+            ) : (
+              <span className="font-medium">{chosen.title}</span>
+            )}{" "}
+            from {chosen.supplier_name}
+          </p>
+          <p className="text-sm">
+            {order.quantity} × {gbp.format(chosen.landed_unit_gbp)} ={" "}
+            <span className="font-medium">{gbp.format(order.quantity * chosen.landed_unit_gbp)}</span>{" "}
+            delivered (estimate)
+          </p>
+          <p className="text-sm text-neutral-700">{chosen.reason}</p>
+          <p className="text-xs text-neutral-500">
+            Sent by {names.get(order.submitted_by) ?? "an armourer"} on{" "}
+            {timeFmt.format(new Date(order.submitted_at))}
+            {order.approved_by && order.approved_at
+              ? ` · Approved by ${names.get(order.approved_by) ?? "the treasurer"} on ${timeFmt.format(new Date(order.approved_at))}`
+              : ""}
+          </p>
+
+          {request.status === "awaiting_approval" && (
+            <div className="flex flex-wrap items-start gap-2 pt-2">
+              {isTreasurer && (
+                <>
+                  <ActionButton
+                    action={approveRequest.bind(null, id_)}
+                    label="Approve"
+                    variant="primary"
+                    confirm={`Approve ${gbp.format(order.quantity * chosen.landed_unit_gbp)}?`}
+                  />
+                  <NoteForm
+                    action={rejectRequest.bind(null, id_)}
+                    label="Reject"
+                    placeholder="Reason, e.g. too expensive, try UNIC first"
+                  />
+                </>
+              )}
+              {isArmourer && (
+                <ActionButton
+                  action={withdrawFromApproval.bind(null, id_)}
+                  label="Change choice"
+                  variant="ghost"
+                />
+              )}
+              {!isTreasurer && <p className="w-full text-sm text-neutral-600">Waiting for the treasurer.</p>}
+            </div>
+          )}
+
+          {request.status === "approved" && (
+            <p className="pt-1 text-sm text-green-800">
+              Approved. Buy it from the supplier&apos;s site. Recording payment and receipts comes in the
+              next update.
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Cancel an open request */}
+      {isArmourer && ["researching", "shortlisted", "awaiting_approval"].includes(request.status) && (
+        <ActionButton
+          action={cancelRequest.bind(null, id_)}
+          label="Cancel request"
+          variant="ghost"
+          confirm="Cancel this request?"
+        />
+      )}
+    </AppShell>
+  );
+}

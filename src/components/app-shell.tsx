@@ -6,6 +6,7 @@ type NavItem = { href: string; label: string; roles?: Profile["role"][] };
 
 const NAV: NavItem[] = [
   { href: "/", label: "Home" },
+  { href: "/requests", label: "Requests" },
   { href: "/suppliers", label: "Suppliers" },
   { href: "/people", label: "People", roles: ["armourer", "treasurer"] },
   { href: "/activity", label: "Activity", roles: ["armourer", "treasurer"] },

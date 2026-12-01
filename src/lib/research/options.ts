@@ -1,0 +1,133 @@
+import { z } from "zod";
+
+// Shape of what the agent hands back. Kept separate from the agent so it can
+// be tested without calling the API.
+
+export const REGION_VALUES = ["UK", "EU", "China", "Other"] as const;
+
+const money = z.coerce.number().min(0).max(100000);
+
+export const optionSchema = z.object({
+  supplier_name: z.string().trim().min(1),
+  supplier_website: z.string().trim().optional().nullable(),
+  title: z.string().trim().min(1),
+  url: z.url(),
+  currency: z.string().trim().length(3).toUpperCase().default("GBP"),
+  unit_price: money,
+  shipping_gbp: money.default(0),
+  tax_estimate_gbp: money.default(0),
+  landed_unit_gbp: money,
+  in_stock: z.boolean().nullable().optional(),
+  delivery_estimate: z.string().trim().optional().nullable(),
+  region: z.enum(REGION_VALUES).nullable().optional(),
+  match_score: z.coerce.number().min(0).max(100),
+  reason: z.string().trim().min(1),
+  evidence: z.string().trim().min(1),
+});
+
+export const resultSchema = z.object({
+  summary: z.string().trim().min(1),
+  options: z.array(z.unknown()).max(20),
+});
+
+export type ResearchOption = z.infer<typeof optionSchema>;
+
+export type ParsedResult = {
+  summary: string;
+  options: ResearchOption[];
+  dropped: number;
+};
+
+// Validates the agent's output. Options that don't parse are dropped rather
+// than failing the whole run; the count is reported in the summary.
+export function parseResult(input: unknown): ParsedResult {
+  const top = resultSchema.parse(input);
+  const options: ResearchOption[] = [];
+  let dropped = 0;
+  for (const raw of top.options) {
+    const parsed = optionSchema.safeParse(raw);
+    if (parsed.success) options.push(parsed.data);
+    else dropped += 1;
+  }
+  return { summary: top.summary, options, dropped };
+}
+
+export function hostOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function normaliseName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+type SupplierRef = { id: string; name: string; website: string | null };
+
+// Matches an option to a known supplier by name or website domain.
+export function matchSupplier(
+  option: Pick<ResearchOption, "supplier_name" | "supplier_website" | "url">,
+  suppliers: SupplierRef[],
+): SupplierRef | null {
+  const name = normaliseName(option.supplier_name);
+  const hosts = [hostOf(option.supplier_website), hostOf(option.url)].filter(Boolean);
+  return (
+    suppliers.find((s) => normaliseName(s.name) === name) ??
+    suppliers.find((s) => {
+      const h = hostOf(s.website);
+      return h !== null && hosts.includes(h);
+    }) ??
+    null
+  );
+}
+
+// JSON schema for the submit tool, mirroring optionSchema.
+export const SUBMIT_TOOL_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    summary: {
+      type: "string",
+      description:
+        "Two or three sentences: what you searched, which starred suppliers had it, and why you looked elsewhere if you did.",
+    },
+    options: {
+      type: "array",
+      maxItems: 8,
+      items: {
+        type: "object",
+        properties: {
+          supplier_name: { type: "string", description: "Shop name, e.g. 'Leon Paul'." },
+          supplier_website: { type: "string", description: "Shop home page URL." },
+          title: { type: "string", description: "Product name as listed." },
+          url: { type: "string", description: "Direct product page URL you actually saw." },
+          currency: { type: "string", description: "Currency of unit_price, ISO code like GBP or EUR." },
+          unit_price: { type: "number", description: "Listed price for one unit, in that currency." },
+          shipping_gbp: { type: "number", description: "Estimated delivery cost to Cambridge, per unit, in GBP." },
+          tax_estimate_gbp: { type: "number", description: "Estimated import VAT and duty per unit in GBP. 0 for UK shops that include VAT." },
+          landed_unit_gbp: { type: "number", description: "Total delivered cost per unit in GBP: price converted + shipping + tax." },
+          in_stock: { type: "boolean", description: "Whether the page showed it in stock. Omit if unclear." },
+          delivery_estimate: { type: "string", description: "Delivery time as stated, e.g. '3-5 working days'." },
+          region: { type: "string", enum: [...REGION_VALUES] },
+          match_score: { type: "number", description: "0-100: how well it meets the request's specs and constraints." },
+          reason: { type: "string", description: "One sentence on why it fits or falls short." },
+          evidence: { type: "string", description: "Short quote or facts from the page: price, stock, key specs." },
+        },
+        required: [
+          "supplier_name",
+          "title",
+          "url",
+          "currency",
+          "unit_price",
+          "landed_unit_gbp",
+          "match_score",
+          "reason",
+          "evidence",
+        ],
+      },
+    },
+  },
+  required: ["summary", "options"],
+};
