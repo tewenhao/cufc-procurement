@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -41,7 +42,7 @@ async function sendCode(formData: FormData): Promise<LoginState> {
     options: {
       // Only people an armourer or the treasurer has added can sign in.
       shouldCreateUser: false,
-      emailRedirectTo: `${env.siteUrl()}/auth/confirm`,
+      emailRedirectTo: `${await siteOrigin()}/auth/confirm`,
     },
   });
 
@@ -76,4 +77,16 @@ async function verifyCode(
     return { ...prev, error: "That code didn't work. Check it, or go back and send a new one." };
   }
   redirect("/");
+}
+
+// The address the app was opened on, so sign-in links come back to the same
+// place (live site or localhost). Supabase only redirects to allow-listed
+// URLs, so a forged Host header can't send links elsewhere.
+async function siteOrigin(): Promise<string> {
+  if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return env.siteUrl();
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
 }
