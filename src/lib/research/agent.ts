@@ -5,6 +5,7 @@ import {
   SUBMIT_TOOL_SCHEMA,
   hostOf,
   matchSupplier,
+  isBrandProduct,
   withImportVat,
   parseResult,
   type ResearchOption,
@@ -18,11 +19,11 @@ const MODEL = process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5";
 // Cost limits. Each round re-sends the conversation (cached after the first
 // round), each web search is billed, and fetched pages add input tokens.
 const MAX_ROUNDS = 8;
-const MAX_SEARCHES = 7;
+const MAX_SEARCHES = 8;
 // Fetched pages are re-read at every later step of a run, so they drive
 // most of the cost. A run with 10 pages of 6,000 tokens read 1.1M tokens.
-const MAX_FETCHES = 5;
-const MAX_PAGE_TOKENS = 3500;
+const MAX_FETCHES = 6;
+const MAX_PAGE_TOKENS = 4000;
 // Other known shops listed in the brief.
 const MAX_OTHER_SHOPS = 12;
 // Price list rows offered to the agent per request.
@@ -63,11 +64,12 @@ const SYSTEM_PROMPT = `You research kit purchases for the Cambridge University F
 Your job: find real product listings that match the request and report them with the submit_options tool. You only read the web. You never buy, sign in, add to basket or contact anyone.
 
 Rules:
-- The club wants to compare suppliers. Aim for at least 3 different suppliers in the shortlist, and no more than 3 options from any one supplier. Check the starred suppliers and any price list rows first, then search other shops too, even if a starred supplier has it.
-- Prefer UK and EU shops that deliver to ${DELIVERY_ADDRESS}.
+- The club wants to compare suppliers. Aim for 3 to 5 different suppliers, with no more than 3 options from any one. At least one should be a cheaper or less well-known option, not just the big names. Check the starred suppliers and any price list rows first, then search other shops too, even if a starred supplier has it.
+- UK shops come first: look at UK shops before EU ones, and only go further afield when UK shops don't have it. Some brands (e.g. Allstar, Uhlmann) only sell to the UK through UK retailers, so look for the UK retailer rather than the brand's own shop.
+- Everything must be deliverable to ${DELIVERY_ADDRESS}.
 - Searches are limited, so plan them. Use at most two broad searches; spend the rest on named shops (e.g. "<shop> <product>"), starting with the shops in the brief. Page reads are the most expensive step: only fetch a page when the search result doesn't already show the price and what the product is, and never fetch the same shop twice.
 - If nothing fits the budget, still report the cheapest suitable options from different shops; the treasurer decides.
-- Never include a blocked supplier.
+- Never include a blocked supplier, or that brand's products from another shop. Other products from those shops are fine.
 - Price list rows in the brief come from a supplier's order form, so their prices are already known. To use one, set price_list_sku to its SKU exactly and use its price and currency. Don't search or fetch to confirm those prices. Use the supplier's notes for how those orders ship and are taxed; if the notes don't say, estimate as for any order from that region and say so in the reason.
 - Only report listings you actually saw in search results or fetched pages, or price list rows from the brief. Never invent a URL, SKU, price, stock status or spec. If a detail is unknown, leave it out.
 - Convert prices to GBP for landed_unit_gbp using a reasonable current rate, and add estimated shipping to Cambridge. For anything from outside the UK, put 20% UK import VAT on goods plus shipping in tax_estimate_gbp, plus any duty. UK shops include VAT.
@@ -291,7 +293,7 @@ export async function runResearch(
         unknownSkus += 1;
         return false;
       }
-      return !matchSupplier(o, blocked);
+      return !matchSupplier(o, blocked) && !blocked.some((b) => isBrandProduct(o.title, b.name));
     });
 
     const rows = [];

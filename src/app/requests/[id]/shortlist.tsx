@@ -31,7 +31,8 @@ export function Shortlist({
 }) {
   const [sort, setSort] = useState<Sort>("match");
   const [region, setRegion] = useState<string>("all");
-  const [inStockOnly, setInStockOnly] = useState(false);
+  // Out-of-stock options are hidden unless asked for. Unknown stock shows.
+  const [showOutOfStock, setShowOutOfStock] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [qty, setQty] = useState(quantity);
   const [selected, setSelected] = useState<string | null>(chosenListingId);
@@ -40,10 +41,11 @@ export function Shortlist({
   const chosen = listings.find((l) => l.id === selected) ?? null;
   const favourites = useMemo(() => new Set(favouriteSupplierIds), [favouriteSupplierIds]);
 
+  const outOfStock = listings.filter((l) => l.in_stock === false).length;
   const regions = Array.from(new Set(listings.map((l) => l.region).filter(Boolean))) as string[];
   const shown = listings
     .filter((l) => region === "all" || l.region === region)
-    .filter((l) => !inStockOnly || l.in_stock === true)
+    .filter((l) => showOutOfStock || l.in_stock !== false || l.id === selected)
     .filter((l) => !starredOnly || (l.supplier_id !== null && favourites.has(l.supplier_id)))
     .sort((a, b) =>
       sort === "price"
@@ -81,8 +83,12 @@ export function Shortlist({
           </select>
         )}
         <label className="flex items-center gap-1">
-          <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />
-          In stock
+          <input
+            type="checkbox"
+            checked={showOutOfStock}
+            onChange={(e) => setShowOutOfStock(e.target.checked)}
+          />
+          Show out of stock{outOfStock ? ` (${outOfStock})` : ""}
         </label>
         <label className="flex items-center gap-1">
           <input type="checkbox" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} />
@@ -90,7 +96,13 @@ export function Shortlist({
         </label>
       </div>
 
-      {shown.length === 0 && <p className="text-sm text-neutral-600">No options match these filters.</p>}
+      {shown.length === 0 && (
+        <p className="text-sm text-neutral-600">
+          {!showOutOfStock && outOfStock === listings.length
+            ? "Every option is out of stock. Tick “Show out of stock” to see them."
+            : "No options match these filters."}
+        </p>
+      )}
 
       <ul className="space-y-2">
         {shown.map((l) => {

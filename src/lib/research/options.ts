@@ -159,3 +159,29 @@ export function withImportVat<T extends Costs>(
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Words that say what kind of business a supplier is, not which brand.
+const GENERIC_WORDS = new Set([
+  "fencing", "sports", "sport", "ltd", "limited", "uk", "gmbh", "co", "company", "shop", "store", "the",
+]);
+
+// The brand word(s) in a supplier's name: "UNIC" -> "unic",
+// "STM Fencing" -> "stm", "Leon Paul" -> "leon paul".
+export function brandOf(name: string): string | null {
+  const words = name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && !GENERIC_WORDS.has(w));
+  const brand = words.join(" ");
+  return brand.length >= 3 ? brand : null;
+}
+
+// True when an option is that brand's product, whichever shop sells it
+// (e.g. a UNIC blade from Excalibur when UNIC is avoided). Other products
+// from the same retailer are unaffected.
+export function isBrandProduct(title: string, supplierName: string): boolean {
+  const brand = brandOf(supplierName);
+  if (!brand) return false;
+  const pattern = new RegExp(`(^|[^a-z0-9])${brand.replace(/ /g, "[^a-z0-9]+")}($|[^a-z0-9])`);
+  return pattern.test(title.toLowerCase());
+}
