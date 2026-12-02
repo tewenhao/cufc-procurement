@@ -20,9 +20,14 @@ const STOPWORDS = new Set([
   "pcs", "pc", "x", "need", "new", "some", "please", "club", "our",
 ]);
 
+const WEAPONS = ["foil", "epee", "sabre"];
+
 export function tokens(text: string): string[] {
   return text
     .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\bsaber\b/g, "sabre")
     .replace(/#(\d+)/g, " $1 ")
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
@@ -37,6 +42,16 @@ export function matchPriceItems(
 ): PriceItem[] {
   const wanted = [...new Set(tokens(requestText))];
   if (!wanted.length) return [];
+
+  // A request for one weapon shouldn't be offered another weapon's kit
+  // ("Foil/Sabre" items still count for foil).
+  const asked = WEAPONS.filter((w) => wanted.includes(w));
+  if (asked.length) {
+    items = items.filter((item) => {
+      const named = WEAPONS.filter((w) => tokens(item.name).includes(w));
+      return named.length === 0 || named.some((w) => asked.includes(w));
+    });
+  }
 
   const itemTokens = items.map((item) => new Set(tokens(`${item.name} ${item.section ?? ""}`)));
 

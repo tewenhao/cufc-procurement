@@ -21,6 +21,8 @@ const MAX_ROUNDS = 8;
 const MAX_SEARCHES = 8;
 const MAX_FETCHES = 10;
 const MAX_PAGE_TOKENS = 6000;
+// Other known shops listed in the brief.
+const MAX_OTHER_SHOPS = 12;
 // Price list rows offered to the agent per request.
 const MAX_PRICE_ROWS = 20;
 // Identical searches within this window reuse the earlier options.
@@ -61,6 +63,8 @@ Your job: find real product listings that match the request and report them with
 Rules:
 - The club wants to compare suppliers. Aim for at least 3 different suppliers in the shortlist, and no more than 3 options from any one supplier. Check the starred suppliers and any price list rows first, then search other shops too, even if a starred supplier has it.
 - Prefer UK and EU shops that deliver to ${DELIVERY_ADDRESS}.
+- Searches are limited, so plan them. Use at most two broad searches; spend the rest on named shops (e.g. "<shop> <product>"), starting with the shops in the brief. Fetch a shop's page rather than searching again when you already have its URL.
+- If nothing fits the budget, still report the cheapest suitable options from different shops; the treasurer decides.
 - Never include a blocked supplier.
 - Price list rows in the brief come from a supplier's order form, so their prices are already known. To use one, set price_list_sku to its SKU exactly and use its price and currency. Don't search or fetch to confirm those prices. Use the supplier's notes for how those orders ship and are taxed; if the notes don't say, estimate as for any order from that region and say so in the reason.
 - Only report listings you actually saw in search results or fetched pages, or price list rows from the brief. Never invent a URL, SKU, price, stock status or spec. If a detail is unknown, leave it out.
@@ -92,9 +96,19 @@ function brief(request: RequestRow, suppliers: SupplierRow[], priceItems: PriceI
       .filter(Boolean)
       .join("\n");
 
-  const favourites = suppliers.filter((s) => s.is_favourite && !s.archived);
-  const preferred = request.preferred_supplier_ids.map((id) => byId.get(id)).filter(Boolean) as SupplierRow[];
+  const blockedIds = new Set(request.blocked_supplier_ids);
+  const preferredIds = new Set(request.preferred_supplier_ids);
+  const usable = suppliers.filter((s) => !s.archived && !blockedIds.has(s.id));
+  const favourites = usable.filter((s) => s.is_favourite);
+  const preferred = usable.filter((s) => preferredIds.has(s.id));
   const blocked = request.blocked_supplier_ids.map((id) => byId.get(id)).filter(Boolean) as SupplierRow[];
+  // Other shops the club knows about, so the agent has somewhere to start
+  // even when the starred ones are avoided. UK first, then EU.
+  const regionOrder = (s: SupplierRow) => (s.region === "UK" ? 0 : s.region === "EU" ? 1 : 2);
+  const others = usable
+    .filter((s) => !s.is_favourite && !preferredIds.has(s.id) && s.website)
+    .sort((a, b) => regionOrder(a) - regionOrder(b))
+    .slice(0, MAX_OTHER_SHOPS);
 
   return [
     `Request: ${request.item}`,
@@ -104,9 +118,12 @@ function brief(request: RequestRow, suppliers: SupplierRow[], priceItems: PriceI
     request.needed_by ? `Needed by: ${request.needed_by}` : null,
     `Deliver to: ${DELIVERY_ADDRESS}`,
     "",
-    "Starred suppliers (search these first):",
-    favourites.length ? favourites.map(describe).join("\n") : "- none",
+    "Starred suppliers (check these first):",
+    favourites.length ? favourites.map(describe).join("\n") : "- none available for this request",
     preferred.length ? `\nThe requester prefers:\n${preferred.map(describe).join("\n")}` : null,
+    others.length
+      ? `\nOther shops in the club's directory (good places to look next):\n${others.map(describe).join("\n")}`
+      : null,
     blocked.length ? `\nDo not use:\n${blocked.map(describe).join("\n")}` : null,
     priceItems.length
       ? `\nPossible matches from supplier price lists (prices known, no need to look them up):\n${priceRows(priceItems)}`

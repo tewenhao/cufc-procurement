@@ -41,9 +41,10 @@ function researchStalled(request: ProcurementRequest): boolean {
   return age > STALL_MINUTES * 60_000;
 }
 
-// True when two timestamps are more than a minute apart.
+// True when two timestamps are more than a few seconds apart (an insert
+// stamps both at once; approval stamps updated_at with approved_at).
 function changedSince(later: string, earlier: string): boolean {
-  return Math.abs(new Date(later).getTime() - new Date(earlier).getTime()) > 60_000;
+  return Math.abs(new Date(later).getTime() - new Date(earlier).getTime()) > 5_000;
 }
 
 function describeUsage(u: NonNullable<ProcurementRequest["research_usage"]>): string {

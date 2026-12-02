@@ -20,6 +20,14 @@ const TABLE_LABEL: Record<string, string> = {
   orders: "order",
 };
 
+const FIELD_LABEL: Record<string, string> = {
+  listing_id: "chosen option",
+  preferred_supplier_ids: "preferred suppliers",
+  blocked_supplier_ids: "avoided suppliers",
+  budget_gbp: "budget",
+  is_favourite: "starred",
+};
+
 type Context = {
   requestItems: Map<string, string>;
   requestOf: Map<string, string>; // order, listing or enquiry id -> request id
@@ -57,8 +65,10 @@ function describe(e: AuditEvent, ctx: Context): string {
   if (e.event_type.includes(".status.")) {
     return `Moved ${thing}${suffix} to ${e.event_type.split(".status.")[1].replace(/_/g, " ")}`;
   }
-  const changes = Object.keys((e.details.changes ?? {}) as object);
-  return `Changed ${thing}${suffix}${forRequest} (${changes.join(", ").replace(/_/g, " ")})`;
+  const changes = Object.keys((e.details.changes ?? {}) as object).map(
+    (c) => FIELD_LABEL[c] ?? c.replace(/_ids?$/, "").replace(/_/g, " "),
+  );
+  return `Changed ${thing}${suffix}${forRequest} (${changes.join(", ")})`;
 }
 
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
