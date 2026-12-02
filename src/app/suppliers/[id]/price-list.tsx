@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import type { ActionState } from "@/lib/auth";
-import { describeImport, type ImportSummary } from "@/lib/price-list/summary";
+import { describeChanges, type ImportSummary } from "@/lib/price-list/summary";
 
 type Item = { sku: string; order_code: string; name: string; section: string | null; unit_price: number; currency: string; url: string | null };
 
@@ -86,7 +86,7 @@ export function PriceList({
         </div>
       )}
 
-      {lastImport && !lastImport.summary.first && <Changes {...lastImport} fmt={fmt} />}
+      {lastImport && !lastImport.summary.first && lastImport.summary.added !== undefined && <Changes {...lastImport} fmt={fmt} />}
 
       {canImport && (
         <form action={action} className="card space-y-3">
@@ -136,7 +136,8 @@ function Changes({
   return (
     <details className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm">
       <summary className="cursor-pointer">
-        Last upload, {new Date(at).toLocaleDateString("en-GB")}: {describeImport(summary).replace(/^Imported [^.]*\. /, "")}
+        Changes in the last upload ({new Date(at).toLocaleDateString("en-GB")}):{" "}
+        {describeChanges(summary).replace(/^Since the last upload: /, "")}
       </summary>
       {groups.map((g) => (
         <div key={g.title} className="mt-2">

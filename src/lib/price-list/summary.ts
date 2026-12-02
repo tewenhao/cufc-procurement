@@ -26,7 +26,12 @@ export type ImportSummary = {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function describeImport(s: ImportSummary): string {
-  if (s.first) return `Imported ${plural(s.items, "product")} in ${s.currency}.`;
+  // Uploads from before change tracking only recorded a count.
+  if (s.first || s.added === undefined) return `Imported ${plural(s.items, "product")} in ${s.currency}.`;
+  return `Imported ${plural(s.items, "product")} in ${s.currency}. ${describeChanges(s)}`;
+}
+
+export function describeChanges(s: ImportSummary): string {
   const parts = [
     s.added && `${s.added} added`,
     s.removed && `${s.removed} removed`,
@@ -34,7 +39,5 @@ export function describeImport(s: ImportSummary): string {
     s.renamed && `${s.renamed} renamed`,
     s.recoded && `${s.recoded} given a clearer code`,
   ].filter(Boolean);
-  return `Imported ${plural(s.items, "product")} in ${s.currency}. ${
-    parts.length ? `Since the last upload: ${parts.join(", ")}.` : "Nothing changed since the last upload."
-  }`;
+  return parts.length ? `Since the last upload: ${parts.join(", ")}.` : "Nothing changed since the last upload.";
 }
