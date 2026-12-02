@@ -202,7 +202,15 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
         <AgentNote text={request.research_summary} full={isArmourer || isTreasurer} />
       )}
       {(isArmourer || isTreasurer) && request.status !== "researching" && request.research_usage && (
-        <p className="mb-3 text-xs text-neutral-500">{describeUsage(request.research_usage)}</p>
+        <details className="mb-3 text-xs text-neutral-500">
+          <summary className="cursor-pointer">{describeUsage(request.research_usage)}</summary>
+          {request.research_usage.queries?.length ? (
+            <p className="mt-1">Searched for: {request.research_usage.queries.map((q) => `“${q}”`).join(", ")}</p>
+          ) : null}
+          {request.research_usage.pages?.length ? (
+            <p className="mt-1 break-all">Pages read: {request.research_usage.pages.join(", ")}</p>
+          ) : null}
+        </details>
       )}
       {request.research_cached && request.research_reused_from && (
         <p className="mb-3 text-xs text-neutral-500">

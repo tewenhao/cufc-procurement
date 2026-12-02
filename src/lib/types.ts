@@ -106,6 +106,8 @@ export type ProcurementRequest = {
     cache_write_tokens: number;
     web_searches: number;
     web_fetches: number;
+    queries?: string[];
+    pages?: string[];
   } | null;
   created_at: string;
   updated_at: string;

@@ -59,7 +59,7 @@ Costs are kept down in four ways:
 
 - **Prompt caching.** Each run takes several rounds; automatic caching re-reads the earlier rounds at a tenth of the normal input price.
 - **Reusing results.** A request whose item and details match a search finished in the last 7 days (ignoring case, punctuation and word order) copies those options instead of searching again. The request page says so; "Search again" always does a fresh search.
-- **Limits per run.** At most 8 web searches and 6 page reads (each capped at 4,000 tokens), with 4,000 output tokens per round. Fetched pages are re-read at every later step, so they drive most of the cost; the agent is told to rely on search snippets where they show price and stock. Price list rows and the club's supplier directory give it places to start for free.
+- **Limits per run.** At most 12 web searches and 5 page reads (each capped at 4,000 tokens), with 4,000 output tokens per round. Fetched pages are re-read at every later step, so they drive most of the cost; the agent is told to rely on search snippets where they show price and stock. Price list rows and the club's supplier directory give it places to start for free. Searches are cheap, so the agent gets enough to reach 3 to 5 shops (one search per shop). Officers can open the usage line on a request to see what was searched and read.
 - **A daily cap.** At most `RESEARCH_DAILY_LIMIT` fresh searches a day (default 20). Officers see each run's searches and tokens on the request page.
 
 Create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `.env.local` and in Vercel. Set a monthly spend limit in the Console. Without the key, requests are saved but research reports that it isn't set up.

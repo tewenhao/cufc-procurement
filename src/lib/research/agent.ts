@@ -19,10 +19,13 @@ const MODEL = process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5";
 // Cost limits. Each round re-sends the conversation (cached after the first
 // round), each web search is billed, and fetched pages add input tokens.
 const MAX_ROUNDS = 8;
-const MAX_SEARCHES = 8;
+// Searches are cheap (about 1p each plus a few thousand tokens of
+// results); page reads cost most. With 8 searches the agent ran out
+// before reaching a third shop.
+const MAX_SEARCHES = 12;
 // Fetched pages are re-read at every later step of a run, so they drive
 // most of the cost. A run with 10 pages of 6,000 tokens read 1.1M tokens.
-const MAX_FETCHES = 6;
+const MAX_FETCHES = 5;
 const MAX_PAGE_TOKENS = 4000;
 // Other known shops listed in the brief.
 const MAX_OTHER_SHOPS = 12;
@@ -65,9 +68,9 @@ Your job: find real product listings that match the request and report them with
 
 Rules:
 - The club wants to compare suppliers. Aim for 3 to 5 different suppliers, with no more than 3 options from any one. At least one should be a cheaper or less well-known option, not just the big names. Check the starred suppliers and any price list rows first, then search other shops too, even if a starred supplier has it.
-- UK shops come first: look at UK shops before EU ones, and only go further afield when UK shops don't have it. Some brands (e.g. Allstar, Uhlmann) only sell to the UK through UK retailers, so look for the UK retailer rather than the brand's own shop.
+- UK shops come first: look at UK shops before EU ones, and only go further afield when UK shops don't have it. Some brands (e.g. Allstar, Uhlmann) only sell to the UK through UK retailers: don't list their own overseas shops, find their products at a UK shop instead.
 - Everything must be deliverable to ${DELIVERY_ADDRESS}.
-- Searches are limited, so plan them. Use at most two broad searches; spend the rest on named shops (e.g. "<shop> <product>"), starting with the shops in the brief. Page reads are the most expensive step: only fetch a page when the search result doesn't already show the price and what the product is, and never fetch the same shop twice.
+- Searches are limited, so plan them. Use at most two broad searches; spend the rest on named shops, one search each (e.g. "<shop> <product>"), starting with the UK shops in the brief. Don't search the same shop twice. Stop once you have 3 to 5 suppliers. Page reads are the most expensive step: only fetch a page when the search result doesn't already show the price and what the product is, and never fetch the same shop twice.
 - If nothing fits the budget, still report the cheapest suitable options from different shops; the treasurer decides.
 - Never include a blocked supplier, or that brand's products from another shop. Other products from those shops are fine.
 - Price list rows in the brief come from a supplier's order form, so their prices are already known. To use one, set price_list_sku to its SKU exactly and use its price and currency. Don't search or fetch to confirm those prices. Use the supplier's notes for how those orders ship and are taxed; if the notes don't say, estimate as for any order from that region and say so in the reason.
@@ -145,6 +148,10 @@ export type ResearchUsage = {
   cache_write_tokens: number;
   web_searches: number;
   web_fetches: number;
+  // What the agent searched for and which pages it read, to see where a
+  // run's budget went.
+  queries?: string[];
+  pages?: string[];
 };
 
 function emptyUsage(): ResearchUsage {
@@ -167,6 +174,15 @@ function addUsage(total: ResearchUsage, usage: Anthropic.Messages.Usage) {
   total.cache_write_tokens += usage.cache_creation_input_tokens ?? 0;
   total.web_searches += usage.server_tool_use?.web_search_requests ?? 0;
   total.web_fetches += usage.server_tool_use?.web_fetch_requests ?? 0;
+}
+
+function logToolCalls(total: ResearchUsage, content: Anthropic.Messages.ContentBlock[]) {
+  for (const block of content) {
+    if (block.type !== "server_tool_use") continue;
+    const input = block.input as { query?: string; url?: string };
+    if (block.name === "web_search" && input.query) (total.queries ??= []).push(input.query.slice(0, 120));
+    if (block.name === "web_fetch" && input.url) (total.pages ??= []).push(input.url.slice(0, 200));
+  }
 }
 
 async function askClaude(prompt: string, usage: ResearchUsage) {
@@ -210,6 +226,7 @@ async function askClaude(prompt: string, usage: ResearchUsage) {
       messages,
     });
     addUsage(usage, response.usage);
+    logToolCalls(usage, response.content);
 
     const submit = response.content.find(
       (b): b is Anthropic.Messages.ToolUseBlock =>
