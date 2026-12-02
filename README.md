@@ -9,7 +9,9 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 ### Slice 2: requests and research
 
 - Armourers raise requests (item, specs, quantity, budget, deadline, preferred and avoided suppliers). Members suggest items; armourers accept or decline.
-- The research agent (Claude with web search and web fetch) searches starred suppliers first, then other UK and EU shops, and saves up to 8 options with landed GBP price, match score, reason and the text it saw on the page. New shops are added to the supplier directory as "found by the agent".
+- The research agent (Claude with web search and web fetch) checks starred suppliers and price lists first, then other UK and EU shops, aiming for at least three suppliers to compare (at most three options each). It saves up to 10 options with landed GBP price, match score, reason and the text it saw on the page. New shops are added to the supplier directory as "found by the agent".
+- Price lists: armourers upload a supplier's order form (.xlsx, such as UNIC's termly bulk-buy form) on the supplier page. The parser finds the SKU, product and price columns, section headings, currency and list date. The agent is given the 20 closest rows for each request and can offer them without searching; their options are labelled "Price list". Re-uploading replaces the list.
+- Members see a short version of the agent's reasoning; armourers and the treasurer see the full note, price workings and evidence.
 - The shortlist sorts by match or price and filters by region, stock and starred suppliers. Armourers pick an option and quantity and send it to the treasurer, who approves or rejects with a reason.
 - Research runs after the response (`after()` with `maxDuration = 300`), so pages stay fast; the request page refreshes until results arrive and offers a retry if it stalls.
 
@@ -54,7 +56,7 @@ Costs are kept down in four ways:
 
 - **Prompt caching.** Each run takes several rounds; automatic caching re-reads the earlier rounds at a tenth of the normal input price.
 - **Reusing results.** A request whose item and details match a search finished in the last 7 days (ignoring case, punctuation and word order) copies those options instead of searching again. The request page says so; "Search again" always does a fresh search.
-- **Tight limits per run.** At most 5 web searches, 6 page reads (each capped at 6,000 tokens), 6 rounds and 4,000 output tokens.
+- **Limits per run.** At most 8 web searches, 10 page reads (each capped at 6,000 tokens), 8 rounds and 4,000 output tokens per round. Price list rows need no searching at all.
 - **A daily cap.** At most `RESEARCH_DAILY_LIMIT` fresh searches a day (default 20). Officers see each run's searches and tokens on the request page.
 
 Create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `.env.local` and in Vercel. Set a monthly spend limit in the Console. Without the key, requests are saved but research reports that it isn't set up.

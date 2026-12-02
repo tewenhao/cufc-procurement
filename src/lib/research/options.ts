@@ -11,7 +11,8 @@ export const optionSchema = z.object({
   supplier_name: z.string().trim().min(1),
   supplier_website: z.string().trim().optional().nullable(),
   title: z.string().trim().min(1),
-  url: z.url(),
+  url: z.url().optional().nullable(),
+  price_list_sku: z.string().trim().min(1).optional().nullable(),
   currency: z.string().trim().length(3).toUpperCase().default("GBP"),
   unit_price: money,
   shipping_gbp: money.default(0),
@@ -23,7 +24,7 @@ export const optionSchema = z.object({
   match_score: z.coerce.number().min(0).max(100),
   reason: z.string().trim().min(1),
   evidence: z.string().trim().min(1),
-});
+}).refine((o) => o.url || o.price_list_sku, { message: "An option needs a URL or a price list SKU." });
 
 export const resultSchema = z.object({
   summary: z.string().trim().min(1),
@@ -91,18 +92,19 @@ export const SUBMIT_TOOL_SCHEMA = {
     summary: {
       type: "string",
       description:
-        "Two or three sentences: what you searched, which starred suppliers had it, and why you looked elsewhere if you did.",
+        "Two or three short sentences: where you looked, how many suppliers you found it at, and the best value option.",
     },
     options: {
       type: "array",
-      maxItems: 8,
+      maxItems: 10,
       items: {
         type: "object",
         properties: {
           supplier_name: { type: "string", description: "Shop name, e.g. 'Leon Paul'." },
           supplier_website: { type: "string", description: "Shop home page URL." },
           title: { type: "string", description: "Product name as listed." },
-          url: { type: "string", description: "Direct product page URL you actually saw." },
+          url: { type: "string", description: "Direct product page URL you actually saw. Required unless price_list_sku is set." },
+          price_list_sku: { type: "string", description: "For a row from a supplier's price list in the brief: its SKU, exactly as given. Leave out for web listings." },
           currency: { type: "string", description: "Currency of unit_price, ISO code like GBP or EUR." },
           unit_price: { type: "number", description: "Listed price for one unit, in that currency." },
           shipping_gbp: { type: "number", description: "Estimated delivery cost to Cambridge, per unit, in GBP." },
@@ -118,7 +120,6 @@ export const SUBMIT_TOOL_SCHEMA = {
         required: [
           "supplier_name",
           "title",
-          "url",
           "currency",
           "unit_price",
           "landed_unit_gbp",

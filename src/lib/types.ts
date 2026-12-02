@@ -133,6 +133,21 @@ export type Listing = {
   found_at: string;
   seen_at: string;
   source_listing_id: string | null;
+  price_list_item_id: string | null;
+};
+
+export type PriceListItem = {
+  id: string;
+  supplier_id: string;
+  sku: string;
+  name: string;
+  section: string | null;
+  url: string | null;
+  unit_price: number;
+  currency: string;
+  list_date: string | null;
+  source_file: string | null;
+  imported_at: string;
 };
 
 export type Order = {
@@ -144,4 +159,5 @@ export type Order = {
   submitted_at: string;
   approved_by: string | null;
   approved_at: string | null;
+  updated_at: string;
 };

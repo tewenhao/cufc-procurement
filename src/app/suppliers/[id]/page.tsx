@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Supplier } from "@/lib/types";
 import { updateSupplier } from "../actions";
 import { ArchiveButton } from "./archive-button";
+import { PriceList } from "./price-list";
+import { importPriceList } from "./price-list-actions";
 import { SupplierForm } from "../supplier-form";
 
 export const metadata: Metadata = { title: "Supplier" };
@@ -27,6 +29,14 @@ export default async function SupplierPage({ params }: PageProps<"/suppliers/[id
   if (!data) notFound();
   const supplier = data as Supplier;
 
+  const { data: priceRows } = await supabase
+    .from("price_list_items")
+    .select("sku, name, section, unit_price, currency, url, list_date, source_file, imported_at")
+    .eq("supplier_id", id)
+    .order("sku")
+    .range(0, 4999);
+  const priceItems = priceRows ?? [];
+
   return (
     <AppShell profile={profile} title={supplier.name}>
       <p className="mb-4 text-sm text-neutral-600">
@@ -46,6 +56,14 @@ export default async function SupplierPage({ params }: PageProps<"/suppliers/[id
           <ArchiveButton id={supplier.id} archived={supplier.archived} />
         </div>
       )}
+      <PriceList
+        items={priceItems}
+        listDate={priceItems[0]?.list_date ?? null}
+        sourceFile={priceItems[0]?.source_file ?? null}
+        importedAt={priceItems[0]?.imported_at ?? null}
+        canImport={canEdit}
+        importAction={importPriceList.bind(null, supplier.id)}
+      />
       <section className="mt-8">
         <h2 className="mb-2 font-medium">Past orders</h2>
         <p className="text-sm text-neutral-500">

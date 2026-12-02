@@ -107,3 +107,19 @@ select public.verify_audit_chain() = 5 as still_flags_the_entry_tampered_above;
 -- search keys ignore case, punctuation, word order and repeats
 select public.search_key('Foil blades, size 5', 'FIE') = public.search_key('fie size 5 foil BLADES blades', null) as search_key_matches;
 select search_key from requests where item = 'Body wires';
+-- price lists: only armourers import, one audit event per import, duplicates collapse
+select pg_temp.act(:'R', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"A1","name":"Blade","price":10}]', 'EUR', '2026-09-04', 'x.xlsx')$$, true) as member_imports;
+select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"UF-5015M","name":"Foil FIE Blade #5 Medium","section":"Foil FIE Blade","price":121.95},{"sku":"UF-6015M","name":"Foil non-Fie Blade #5 Medium","price":43.95},{"sku":"UF-6015M","name":"Foil non-Fie Blade #5 Medium v2","price":44}]', 'eur', '2026-09-04', 'Order Form EU Club.xlsx')$$) as armourer_imports;
+select sku, name, unit_price, currency from price_list_items order by sku;
+select event_type, details->>'items' as items from audit_events order by id desc limit 1;
+select pg_temp.act(:'E', $$insert into price_list_items(supplier_id, sku, name, unit_price, currency) select id, 'X', 'Y', 1, 'EUR' from suppliers where name='UNIC'$$, true) as direct_insert_blocked;
+-- the agent cites a price list row in a listing
+select pg_temp.act('', $q$do $x$ begin
+  perform set_config('app.actor_kind','agent',true);
+  insert into listings(request_id, supplier_name, title, unit_price, landed_unit_gbp, reason, price_list_item_id)
+    select r.id, 'UNIC', p.name, p.unit_price, 110, 'From the bulk-buy list', p.id
+    from requests r, price_list_items p where r.item = 'Body wires' and p.sku = 'UF-5015M';
+end $x$$q$) as agent_cites_price_list;
+select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'y.xlsx')$$) as reimport_replaces;
+select count(*) = 1 as listing_kept_after_reimport from listings where reason = 'From the bulk-buy list' and price_list_item_id is not null;
+select count(*) = 1 as old_rows_replaced from price_list_items;

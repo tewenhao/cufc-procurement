@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -18,19 +19,45 @@ const TABLE_LABEL: Record<string, string> = {
   orders: "order",
 };
 
-function describe(e: AuditEvent): string {
+type Context = {
+  requestItems: Map<string, string>;
+  requestOf: Map<string, string>; // order, listing or enquiry id -> request id
+  supplierNames: Map<string, string>;
+};
+
+// The request an event belongs to, if any.
+function requestIdOf(e: AuditEvent, ctx: Context): string | null {
+  if (e.entity_table === "requests") return e.entity_id;
+  const row = (e.details.row ?? {}) as Record<string, unknown>;
+  if (typeof row.request_id === "string") return row.request_id;
+  return e.entity_id ? (ctx.requestOf.get(e.entity_id) ?? null) : null;
+}
+
+function describe(e: AuditEvent, ctx: Context): string {
   const thing = TABLE_LABEL[e.entity_table] ?? e.entity_table;
   const row = (e.details.row ?? {}) as Record<string, unknown>;
-  const name = (row.name ?? row.full_name ?? row.item ?? row.title) as string | undefined;
-  const suffix = name ? `: ${name}` : "";
+  const requestId = requestIdOf(e, ctx);
+  const requestItem = requestId ? ctx.requestItems.get(requestId) : undefined;
+  const ownName =
+    (row.name ?? row.full_name ?? row.item ?? row.title) as string | undefined ??
+    (e.entity_table === "suppliers" && e.entity_id ? ctx.supplierNames.get(e.entity_id) : undefined) ??
+    (e.entity_table === "requests" ? requestItem : undefined);
+  const suffix = ownName ? `: ${ownName}` : "";
+  // For options, orders and enquiries, say which request they belong to.
+  const forRequest =
+    e.entity_table !== "requests" && requestItem ? ` for “${requestItem}”` : "";
 
-  if (e.event_type.endsWith(".created")) return `Added ${thing}${suffix}`;
-  if (e.event_type.endsWith(".deleted")) return `Removed ${thing}${suffix}`;
+  if (e.event_type === "price_list.imported") {
+    const d = e.details as { items?: number; currency?: string; file?: string };
+    return `Uploaded price list${suffix} (${d.items ?? "?"} products in ${d.currency ?? "?"}${d.file ? `, ${d.file}` : ""})`;
+  }
+  if (e.event_type.endsWith(".created")) return `Added ${thing}${suffix}${forRequest}`;
+  if (e.event_type.endsWith(".deleted")) return `Removed ${thing}${suffix}${forRequest}`;
   if (e.event_type.includes(".status.")) {
-    return `Moved ${thing} to ${e.event_type.split(".status.")[1].replace(/_/g, " ")}`;
+    return `Moved ${thing}${suffix} to ${e.event_type.split(".status.")[1].replace(/_/g, " ")}`;
   }
   const changes = Object.keys((e.details.changes ?? {}) as object);
-  return `Changed ${thing} (${changes.join(", ").replace(/_/g, " ")})`;
+  return `Changed ${thing}${suffix}${forRequest} (${changes.join(", ").replace(/_/g, " ")})`;
 }
 
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
@@ -58,6 +85,28 @@ export default async function ActivityPage() {
     ((people ?? []) as Pick<Profile, "id" | "full_name">[]).map((p) => [p.id, p.full_name]),
   );
   const list = (events ?? []) as AuditEvent[];
+
+  // Look up the requests and suppliers these entries refer to, so each line
+  // can name them.
+  const idsFor = (table: string) =>
+    [...new Set(list.filter((e) => e.entity_table === table && e.entity_id).map((e) => e.entity_id!))];
+  const [orderRows, listingRows, enquiryRows, supplierRows] = await Promise.all([
+    lookup(supabase, "orders", "id, request_id", idsFor("orders")),
+    lookup(supabase, "listings", "id, request_id", idsFor("listings")),
+    lookup(supabase, "enquiries", "id, request_id", idsFor("enquiries")),
+    lookup(supabase, "suppliers", "id, name", idsFor("suppliers")),
+  ]);
+  const requestOf = new Map<string, string>(
+    [...orderRows, ...listingRows, ...enquiryRows].map((r) => [r.id, r.request_id as string]),
+  );
+  const ctx: Context = {
+    requestOf,
+    supplierNames: new Map(supplierRows.map((r) => [r.id, r.name as string])),
+    requestItems: new Map(),
+  };
+  const requestIds = [...new Set(list.map((e) => requestIdOf(e, ctx)).filter(Boolean) as string[])];
+  const requestRows = await lookup(supabase, "requests", "id, item", requestIds);
+  for (const r of requestRows) ctx.requestItems.set(r.id, r.item as string);
 
   return (
     <AppShell profile={profile} title="Activity">
@@ -88,10 +137,18 @@ export default async function ActivityPage() {
                 : e.actor_id
                   ? (names.get(e.actor_id) ?? "Unknown person")
                   : "System";
+            const requestId = requestIdOf(e, ctx);
             return (
               <li key={e.id} className="px-4 py-3">
                 <p className="text-sm">
-                  <span className="font-medium">{who}</span> · {describe(e)}
+                  <span className="font-medium">{who}</span> ·{" "}
+                  {requestId && ctx.requestItems.has(requestId) ? (
+                    <Link href={`/requests/${requestId}`} className="hover:underline">
+                      {describe(e, ctx)}
+                    </Link>
+                  ) : (
+                    describe(e, ctx)
+                  )}
                 </p>
                 <p className="mt-0.5 text-xs text-neutral-500">
                   #{e.id} · {timeFmt.format(new Date(e.occurred_at))} ·{" "}
@@ -105,4 +162,17 @@ export default async function ActivityPage() {
       <p className="hint mt-3">Showing the latest {PAGE_SIZE} entries.</p>
     </AppShell>
   );
+}
+
+type Client = Awaited<ReturnType<typeof createClient>>;
+
+async function lookup(
+  supabase: Client,
+  table: string,
+  columns: string,
+  ids: string[],
+): Promise<({ id: string } & Record<string, unknown>)[]> {
+  if (!ids.length) return [];
+  const { data } = await supabase.from(table).select(columns).in("id", ids);
+  return (data ?? []) as unknown as ({ id: string } & Record<string, unknown>)[];
 }

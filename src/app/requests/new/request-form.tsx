@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { createRequest } from "../actions";
 
 type SupplierOption = { id: string; name: string; is_favourite: boolean };
@@ -52,13 +52,10 @@ export function RequestForm({
             Supplier preferences (optional)
           </summary>
           <p className="hint mt-2">
-            Starred suppliers are always searched first. Tick any you want favoured or avoided
-            for this request.
+            Starred suppliers are checked first, and the agent also looks at other shops so you
+            can compare. Mark any you want favoured or avoided for this request.
           </p>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <SupplierChecks title="Prefer" name="preferred" suppliers={suppliers} />
-            <SupplierChecks title="Avoid" name="blocked" suppliers={suppliers} />
-          </div>
+          <SupplierChoices suppliers={suppliers} />
         </details>
       )}
 
@@ -74,27 +71,55 @@ export function RequestForm({
   );
 }
 
-function SupplierChecks({
-  title,
-  name,
-  suppliers,
-}: {
-  title: string;
-  name: string;
-  suppliers: SupplierOption[];
-}) {
+type Choice = "any" | "preferred" | "blocked";
+
+const CHOICES: { value: Choice; label: string }[] = [
+  { value: "any", label: "Any" },
+  { value: "preferred", label: "Prefer" },
+  { value: "blocked", label: "Avoid" },
+];
+
+// One row per supplier with Any / Prefer / Avoid, so a supplier can't be
+// both preferred and avoided.
+function SupplierChoices({ suppliers }: { suppliers: SupplierOption[] }) {
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+
   return (
-    <fieldset>
-      <legend className="label mb-1">{title}</legend>
-      <div className="max-h-48 space-y-1 overflow-y-auto">
-        {suppliers.map((s) => (
-          <label key={s.id} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name={name} value={s.id} className="size-4" />
-            {s.name}
-            {s.is_favourite && <span className="text-amber-500" aria-label="starred">★</span>}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <ul className="mt-3 max-h-72 divide-y divide-neutral-100 overflow-y-auto">
+      {suppliers.map((s) => {
+        const current = choices[s.id] ?? "any";
+        return (
+          <li key={s.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+            <span className="min-w-0 truncate">
+              {s.name}
+              {s.is_favourite && <span className="text-amber-500" aria-label="starred"> ★</span>}
+            </span>
+            <span role="radiogroup" aria-label={`${s.name} preference`} className="flex shrink-0 overflow-hidden rounded-lg border border-neutral-300">
+              {CHOICES.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={current === c.value}
+                  onClick={() => setChoices((prev) => ({ ...prev, [s.id]: c.value }))}
+                  className={`px-2.5 py-1 text-xs ${
+                    current === c.value
+                      ? c.value === "blocked"
+                        ? "bg-red-600 text-white"
+                        : c.value === "preferred"
+                          ? "bg-brand-600 text-white"
+                          : "bg-neutral-200 text-neutral-800"
+                      : "bg-white text-neutral-600"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </span>
+            {current !== "any" && <input type="hidden" name={current} value={s.id} />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -16,6 +16,7 @@ export function Shortlist({
   budget,
   canPick,
   chosenListingId,
+  showReasoning,
   pickAction,
 }: {
   listings: Listing[];
@@ -24,6 +25,8 @@ export function Shortlist({
   budget: number | null;
   canPick: boolean;
   chosenListingId: string | null;
+  // Armourers and the treasurer see the agent's evidence and price workings.
+  showReasoning: boolean;
   pickAction: (prev: ActionState, formData: FormData) => Promise<ActionState>;
 }) {
   const [sort, setSort] = useState<Sort>("match");
@@ -31,7 +34,10 @@ export function Shortlist({
   const [inStockOnly, setInStockOnly] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [qty, setQty] = useState(quantity);
+  const [selected, setSelected] = useState<string | null>(chosenListingId);
+  const [confirming, setConfirming] = useState(false);
   const [state, formAction, pending] = useActionState(pickAction, undefined);
+  const chosen = listings.find((l) => l.id === selected) ?? null;
   const favourites = useMemo(() => new Set(favouriteSupplierIds), [favouriteSupplierIds]);
 
   const regions = Array.from(new Set(listings.map((l) => l.region).filter(Boolean))) as string[];
@@ -98,7 +104,11 @@ export function Shortlist({
                     type="radio"
                     name="listing_id"
                     value={l.id}
-                    defaultChecked={l.id === chosenListingId}
+                    checked={l.id === selected}
+                    onChange={() => {
+                      setSelected(l.id);
+                      setConfirming(false);
+                    }}
                     className="mt-1 size-4 shrink-0"
                   />
                 )}
@@ -124,6 +134,11 @@ export function Shortlist({
                     {l.supplier_id && favourites.has(l.supplier_id) && (
                       <span className="text-amber-500" aria-label="starred"> ★</span>
                     )}
+                    {l.price_list_item_id && (
+                      <span className="ml-1 rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">
+                        Price list
+                      </span>
+                    )}
                     {l.region ? ` · ${l.region}` : ""}
                     {l.in_stock === true ? " · In stock" : l.in_stock === false ? " · Out of stock" : ""}
                     {l.delivery_estimate ? ` · ${l.delivery_estimate}` : ""}
@@ -142,14 +157,18 @@ export function Shortlist({
                     {overBudget && <span className="text-red-700"> (over budget)</span>}
                   </p>
                   <p className="mt-1 text-sm text-neutral-700">{l.reason}</p>
-                  <details className="mt-1 text-xs text-neutral-500">
-                    <summary className="cursor-pointer">Price breakdown and what the page said</summary>
-                    <p className="mt-1">
-                      Listed at {l.unit_price} {l.currency} · shipping {gbp.format(l.shipping_gbp)} · tax{" "}
-                      {gbp.format(l.tax_estimate_gbp)} (estimates)
-                    </p>
-                    {l.evidence && <p className="mt-1 italic">“{l.evidence}”</p>}
-                  </details>
+                  {showReasoning && (
+                    <details className="mt-1 text-xs text-neutral-500">
+                      <summary className="cursor-pointer">
+                        {l.price_list_item_id ? "Price breakdown and price list entry" : "Price breakdown and what the page said"}
+                      </summary>
+                      <p className="mt-1">
+                        Listed at {l.unit_price} {l.currency} · shipping {gbp.format(l.shipping_gbp)} · tax{" "}
+                        {gbp.format(l.tax_estimate_gbp)} (estimates)
+                      </p>
+                      {l.evidence && <p className="mt-1 italic">“{l.evidence}”</p>}
+                    </details>
+                  )}
                 </div>
               </label>
             </li>
@@ -170,9 +189,35 @@ export function Shortlist({
               className="input mt-1 w-24"
             />
           </label>
-          <button disabled={pending} className="btn-primary">
-            {pending ? "Sending…" : "Send for approval"}
-          </button>
+          {!confirming && (
+            <button
+              type="button"
+              disabled={!chosen}
+              onClick={() => setConfirming(true)}
+              className="btn-primary"
+            >
+              Send for approval
+            </button>
+          )}
+          {!chosen && <p className="hint w-full">Choose an option above first.</p>}
+          {confirming && chosen && (
+            <div className="w-full space-y-2 rounded-lg bg-neutral-50 p-3 text-sm">
+              <p>
+                Send <span className="font-medium">{chosen.title}</span> from {chosen.supplier_name},{" "}
+                {qty} × {gbp.format(chosen.landed_unit_gbp)} ={" "}
+                <span className="font-medium">{gbp.format(chosen.landed_unit_gbp * qty)}</span>, to the
+                treasurer for approval?
+              </p>
+              <div className="flex gap-2">
+                <button disabled={pending} className="btn-primary">
+                  {pending ? "Sending…" : "Yes, send"}
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className="btn-secondary">
+                  Back
+                </button>
+              </div>
+            </div>
+          )}
           {state?.error && <p className="w-full text-sm text-red-700">{state.error}</p>}
         </div>
       )}

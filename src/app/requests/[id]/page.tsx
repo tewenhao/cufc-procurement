@@ -18,6 +18,7 @@ import {
 } from "../actions";
 import { ActionButton, AutoRefresh, NoteForm } from "./controls";
 import { Shortlist } from "./shortlist";
+import { AgentNote } from "./agent-note";
 
 export const metadata: Metadata = { title: "Request" };
 
@@ -38,6 +39,11 @@ function researchStalled(request: ProcurementRequest): boolean {
   }
   const age = Date.now() - new Date(request.research_started_at).getTime();
   return age > STALL_MINUTES * 60_000;
+}
+
+// True when two timestamps are more than a minute apart.
+function changedSince(later: string, earlier: string): boolean {
+  return Math.abs(new Date(later).getTime() - new Date(earlier).getTime()) > 60_000;
 }
 
 function describeUsage(u: NonNullable<ProcurementRequest["research_usage"]>): string {
@@ -192,9 +198,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
 
       {/* Research outcome */}
       {request.research_summary && request.status !== "researching" && (
-        <p className="mb-1 text-sm text-neutral-700">
-          <span className="font-medium">Agent&apos;s note:</span> {request.research_summary}
-        </p>
+        <AgentNote text={request.research_summary} full={isArmourer || isTreasurer} />
       )}
       {(isArmourer || isTreasurer) && request.status !== "researching" && request.research_usage && (
         <p className="mb-3 text-xs text-neutral-500">{describeUsage(request.research_usage)}</p>
@@ -228,6 +232,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
             budget={request.budget_gbp}
             canPick={isArmourer}
             chosenListingId={order?.listing_id ?? null}
+            showReasoning={isArmourer || isTreasurer}
             pickAction={pickOption.bind(null, id_)}
           />
         </section>
@@ -254,8 +259,12 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
           </p>
           <p className="text-sm text-neutral-700">{chosen.reason}</p>
           <p className="text-xs text-neutral-500">
-            Sent by {names.get(order.submitted_by) ?? "an armourer"} on{" "}
+            First sent by {names.get(order.submitted_by) ?? "an armourer"} on{" "}
             {timeFmt.format(new Date(order.submitted_at))}
+            {changedSince(order.updated_at, order.submitted_at) &&
+            (!order.approved_at || changedSince(order.updated_at, order.approved_at))
+              ? ` · Last changed ${timeFmt.format(new Date(order.updated_at))}`
+              : ""}
             {order.approved_by && order.approved_at
               ? ` · Approved by ${names.get(order.approved_by) ?? "the treasurer"} on ${timeFmt.format(new Date(order.approved_at))}`
               : ""}
