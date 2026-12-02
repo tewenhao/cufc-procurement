@@ -148,5 +148,27 @@ export async function parsePriceList(buffer: ArrayBuffer): Promise<ParsedPriceLi
     if (cols) sheets.push(sheet.name);
   });
 
-  return { items, listDate, currency, sheets, skipped };
+  return { items: dedupeSkus(items), listDate, currency, sheets, skipped };
+}
+
+// Order forms sometimes reuse one code for different products (UNIC's has
+// the 800N and 350N jackets under the same code). An exact repeat is dropped;
+// a different product with a reused code gets a suffix like "UF-2044 (2)" so
+// both are kept.
+export function dedupeSkus(items: PriceListRow[]): PriceListRow[] {
+  const out: PriceListRow[] = [];
+  const seen = new Map<string, PriceListRow[]>();
+  for (const item of items) {
+    const same = seen.get(item.sku) ?? [];
+    const repeat = same.find((s) => s.name === item.name);
+    if (repeat) {
+      Object.assign(repeat, item, { sku: repeat.sku });
+      continue;
+    }
+    const copy = same.length ? { ...item, sku: `${item.sku} (${same.length + 1})` } : { ...item };
+    same.push(copy);
+    seen.set(item.sku, same);
+    out.push(copy);
+  }
+  return out;
 }
