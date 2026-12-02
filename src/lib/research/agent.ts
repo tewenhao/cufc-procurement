@@ -25,8 +25,10 @@ const MAX_ROUNDS = 8;
 const MAX_SEARCHES = 12;
 // Fetched pages are re-read at every later step of a run, so they drive
 // most of the cost. A run with 10 pages of 6,000 tokens read 1.1M tokens.
-const MAX_FETCHES = 5;
-const MAX_PAGE_TOKENS = 4000;
+// Search snippets often lack prices, so the agent needs about one page
+// per shop. Short pages keep the total near 5 x 4,000 tokens.
+const MAX_FETCHES = 8;
+const MAX_PAGE_TOKENS = 3000;
 // Other known shops listed in the brief.
 const MAX_OTHER_SHOPS = 12;
 // Price list rows offered to the agent per request.
@@ -71,6 +73,7 @@ Rules:
 - UK shops come first: look at UK shops before EU ones, and only go further afield when UK shops don't have it. Some brands (e.g. Allstar, Uhlmann) only sell to the UK through UK retailers: don't list their own overseas shops, find their products at a UK shop instead.
 - Everything must be deliverable to ${DELIVERY_ADDRESS}.
 - Searches are limited, so plan them. Before your first search, write one line listing the shops you will search, in order: UK shops from the brief first, then one or two EU shops from the brief as cheaper alternatives. Then search each shop once (e.g. "<shop> <product>"), with at most one broad search. Never run the same search twice, and never search the same shop twice. Before you stop, check you have 3 to 5 suppliers and at least one cheaper alternative to the big names; if not, and you have searches left, keep going.
+- Page reads are the most expensive step: only fetch a page when the search result doesn't already show the price and what the product is, read at most one page per shop, and spend them on shops you don't have a price from yet.
 - If nothing fits the budget, still report the cheapest suitable options from different shops; the treasurer decides.
 - Never include a blocked supplier, or that brand's products from another shop. Other products from those shops are fine.
 - Price list rows in the brief come from a supplier's order form, so their prices are already known. To use one, set price_list_sku to its SKU exactly and use its price and currency. Don't search or fetch to confirm those prices. Use the supplier's notes for how those orders ship and are taxed; if the notes don't say, estimate as for any order from that region and say so in the reason.
