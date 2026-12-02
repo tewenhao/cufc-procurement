@@ -50,6 +50,13 @@ Next.js 16 (App Router) · Supabase (Postgres, Auth, Storage) · Tailwind CSS 4 
 
 ### Research agent
 
+Costs are kept down in four ways:
+
+- **Prompt caching.** Each run takes several rounds; automatic caching re-reads the earlier rounds at a tenth of the normal input price.
+- **Reusing results.** A request whose item and details match a search finished in the last 7 days (ignoring case, punctuation and word order) copies those options instead of searching again. The request page says so; "Search again" always does a fresh search.
+- **Tight limits per run.** At most 5 web searches, 6 page reads (each capped at 6,000 tokens), 6 rounds and 4,000 output tokens.
+- **A daily cap.** At most `RESEARCH_DAILY_LIMIT` fresh searches a day (default 20). Officers see each run's searches and tokens on the request page.
+
 Create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `.env.local` and in Vercel. Set a monthly spend limit in the Console. Without the key, requests are saved but research reports that it isn't set up.
 
 ### 2. Run locally

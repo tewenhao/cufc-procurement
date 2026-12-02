@@ -7,6 +7,8 @@ import type { Listing } from "@/lib/types";
 
 type Sort = "match" | "price";
 
+const seenFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
+
 export function Shortlist({
   listings,
   favouriteSupplierIds,
@@ -125,6 +127,7 @@ export function Shortlist({
                     {l.region ? ` · ${l.region}` : ""}
                     {l.in_stock === true ? " · In stock" : l.in_stock === false ? " · Out of stock" : ""}
                     {l.delivery_estimate ? ` · ${l.delivery_estimate}` : ""}
+                    {l.source_listing_id && ` · seen ${seenFmt.format(new Date(l.seen_at))}`}
                   </p>
                   <p className="mt-1 text-sm">
                     <span className="font-medium">{gbp.format(l.landed_unit_gbp)}</span> each delivered

@@ -31,8 +31,10 @@ const requestSchema = z.object({
   blocked_supplier_ids: z.array(z.uuid()),
 });
 
-function scheduleResearch(requestId: string) {
-  after(() => runResearch(requestId));
+// Runs after the response is sent. Without `fresh`, a recent identical
+// search is reused instead of paying for a new one.
+function scheduleResearch(requestId: string, fresh = false) {
+  after(() => runResearch(requestId, { fresh }));
 }
 
 function refresh(id?: string) {
@@ -152,7 +154,7 @@ export async function rerunResearch(id: string): Promise<ActionState> {
   }
   const result = await setStatus(id, "researching", undefined, FRESH_RESEARCH());
   if (!result?.ok) return result;
-  scheduleResearch(id);
+  scheduleResearch(id, true);
   refresh(id);
   return { ok: "Research has started again." };
 }

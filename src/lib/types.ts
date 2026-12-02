@@ -96,6 +96,17 @@ export type ProcurementRequest = {
   research_finished_at: string | null;
   research_summary: string | null;
   research_error: string | null;
+  research_cached: boolean;
+  research_reused_from: string | null;
+  research_usage: {
+    rounds: number;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_write_tokens: number;
+    web_searches: number;
+    web_fetches: number;
+  } | null;
   created_at: string;
   updated_at: string;
 };
@@ -120,6 +131,8 @@ export type Listing = {
   evidence: string | null;
   model_version: string | null;
   found_at: string;
+  seen_at: string;
+  source_listing_id: string | null;
 };
 
 export type Order = {

@@ -40,6 +40,14 @@ function researchStalled(request: ProcurementRequest): boolean {
   return age > STALL_MINUTES * 60_000;
 }
 
+function describeUsage(u: NonNullable<ProcurementRequest["research_usage"]>): string {
+  const tokens = u.input_tokens + u.cache_read_tokens + u.cache_write_tokens;
+  const cachedShare = tokens ? Math.round((u.cache_read_tokens / tokens) * 100) : 0;
+  return `Research used ${u.web_searches} web searches, ${u.web_fetches} page reads and ${Math.round(
+    (tokens + u.output_tokens) / 1000,
+  )}k tokens (${cachedShare}% read from cache at a tenth of the price).`;
+}
+
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -184,8 +192,18 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
 
       {/* Research outcome */}
       {request.research_summary && request.status !== "researching" && (
-        <p className="mb-3 text-sm text-neutral-700">
+        <p className="mb-1 text-sm text-neutral-700">
           <span className="font-medium">Agent&apos;s note:</span> {request.research_summary}
+        </p>
+      )}
+      {(isArmourer || isTreasurer) && request.status !== "researching" && request.research_usage && (
+        <p className="mb-3 text-xs text-neutral-500">{describeUsage(request.research_usage)}</p>
+      )}
+      {request.research_cached && request.research_reused_from && (
+        <p className="mb-3 text-xs text-neutral-500">
+          <Link href={`/requests/${request.research_reused_from}`} className="hover:underline">
+            See the original search
+          </Link>
         </p>
       )}
 

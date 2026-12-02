@@ -104,3 +104,6 @@ select pg_temp.act('', $q$do $x$ begin
 end $x$$q$) as service_role_write;
 select actor_kind from audit_events order by id desc limit 1;
 select public.verify_audit_chain() = 5 as still_flags_the_entry_tampered_above;
+-- search keys ignore case, punctuation, word order and repeats
+select public.search_key('Foil blades, size 5', 'FIE') = public.search_key('fie size 5 foil BLADES blades', null) as search_key_matches;
+select search_key from requests where item = 'Body wires';
