@@ -10,6 +10,9 @@ export type PriceListRow = {
   section: string | null;
   price: number;
   url: string | null;
+  // The code exactly as printed on the order form. Differs from sku only
+  // when the form reuses a code for different products.
+  order_code: string;
 };
 
 export type ParsedPriceList = {
@@ -110,6 +113,7 @@ export async function parsePriceList(buffer: ArrayBuffer): Promise<ParsedPriceLi
           section: [top, sub].filter(Boolean).join(" / ") || null,
           price,
           url: link(values[cols.sku]) ?? link(values[cols.name]),
+          order_code: sku,
         });
         if (!currency) {
           row.eachCell((cell) => {
@@ -152,23 +156,43 @@ export async function parsePriceList(buffer: ArrayBuffer): Promise<ParsedPriceLi
 }
 
 // Order forms sometimes reuse one code for different products (UNIC's has
-// the 800N and 350N jackets under the same code). An exact repeat is dropped;
-// a different product with a reused code gets a suffix like "UF-2044 (2)" so
-// both are kept.
+// the 800N and 350N jackets both as UF-2044). An exact repeat is dropped.
+// Different products sharing a code each get a suffix from the words that
+// set them apart, e.g. UF-2044-800N and UF-2044-350N. order_code keeps the
+// original code for filling in the form.
 export function dedupeSkus(items: PriceListRow[]): PriceListRow[] {
-  const out: PriceListRow[] = [];
-  const seen = new Map<string, PriceListRow[]>();
+  const groups = new Map<string, PriceListRow[]>();
+  const order: PriceListRow[] = [];
   for (const item of items) {
-    const same = seen.get(item.sku) ?? [];
+    const same = groups.get(item.sku) ?? [];
     const repeat = same.find((s) => s.name === item.name);
     if (repeat) {
-      Object.assign(repeat, item, { sku: repeat.sku });
+      Object.assign(repeat, item);
       continue;
     }
-    const copy = same.length ? { ...item, sku: `${item.sku} (${same.length + 1})` } : { ...item };
+    const copy = { ...item, order_code: item.sku };
     same.push(copy);
-    seen.set(item.sku, same);
-    out.push(copy);
+    groups.set(item.sku, same);
+    order.push(copy);
   }
-  return out;
+
+  for (const [code, same] of groups) {
+    if (same.length < 2) continue;
+    const words = same.map((s) => nameWords(s.name));
+    const used = new Set<string>();
+    same.forEach((item, i) => {
+      // Words in this name that aren't in every other name of the group.
+      const others = words.filter((_, j) => j !== i);
+      const distinct = words[i].filter((w) => others.some((o) => !o.includes(w)));
+      let suffix = distinct.slice(0, 3).join("-").toUpperCase();
+      if (!suffix || used.has(suffix)) suffix = suffix ? `${suffix}-${i + 1}` : String(i + 1);
+      used.add(suffix);
+      item.sku = `${code}-${suffix}`;
+    });
+  }
+  return order;
+}
+
+function nameWords(name: string): string[] {
+  return name.split(/[^A-Za-z0-9]+/).filter(Boolean);
 }

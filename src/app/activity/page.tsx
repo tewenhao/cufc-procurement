@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { AuditEvent, Profile } from "@/lib/types";
+import { describeImport, type ImportSummary } from "@/lib/price-list/summary";
 
 export const metadata: Metadata = { title: "Activity" };
 
@@ -48,8 +49,8 @@ function describe(e: AuditEvent, ctx: Context): string {
     e.entity_table !== "requests" && requestItem ? ` for “${requestItem}”` : "";
 
   if (e.event_type === "price_list.imported") {
-    const d = e.details as { items?: number; currency?: string; file?: string };
-    return `Uploaded price list${suffix} (${d.items ?? "?"} products in ${d.currency ?? "?"}${d.file ? `, ${d.file}` : ""})`;
+    const d = e.details as unknown as ImportSummary;
+    return `Uploaded price list${suffix}${d.file ? ` (${d.file})` : ""}. ${describeImport(d).replace(/^Imported /, "")}`;
   }
   if (e.event_type.endsWith(".created")) return `Added ${thing}${suffix}${forRequest}`;
   if (e.event_type.endsWith(".deleted")) return `Removed ${thing}${suffix}${forRequest}`;

@@ -2,8 +2,9 @@
 
 import { useActionState, useMemo, useState } from "react";
 import type { ActionState } from "@/lib/auth";
+import { describeImport, type ImportSummary } from "@/lib/price-list/summary";
 
-type Item = { sku: string; name: string; section: string | null; unit_price: number; currency: string; url: string | null };
+type Item = { sku: string; order_code: string; name: string; section: string | null; unit_price: number; currency: string; url: string | null };
 
 export function PriceList({
   items,
@@ -12,6 +13,7 @@ export function PriceList({
   importedAt,
   canImport,
   importAction,
+  lastImport,
 }: {
   items: Item[];
   listDate: string | null;
@@ -19,6 +21,7 @@ export function PriceList({
   importedAt: string | null;
   canImport: boolean;
   importAction: (prev: ActionState, formData: FormData) => Promise<ActionState>;
+  lastImport: { at: string; summary: ImportSummary } | null;
 }) {
   const [state, action, pending] = useActionState(importAction, undefined);
   const [query, setQuery] = useState("");
@@ -69,7 +72,10 @@ export function PriceList({
                     ) : (
                       i.name
                     )}
-                    <span className="block text-xs text-neutral-500">{i.sku}</span>
+                    <span className="block text-xs text-neutral-500">
+                      {i.sku}
+                      {i.order_code !== i.sku && ` · code on the form: ${i.order_code}`}
+                    </span>
                   </span>
                   <span className="shrink-0 font-medium">{fmt(i.unit_price, i.currency)}</span>
                 </li>
@@ -79,6 +85,8 @@ export function PriceList({
           {query && shown.length === 0 && <p className="hint mt-2">No matches.</p>}
         </div>
       )}
+
+      {lastImport && !lastImport.summary.first && <Changes {...lastImport} fmt={fmt} />}
 
       {canImport && (
         <form action={action} className="card space-y-3">
@@ -103,5 +111,46 @@ export function PriceList({
         </form>
       )}
     </section>
+  );
+}
+
+function Changes({
+  at,
+  summary,
+  fmt,
+}: {
+  at: string;
+  summary: ImportSummary;
+  fmt: (n: number, c: string) => string;
+}) {
+  const ex = summary.examples ?? {};
+  const money = (v: unknown) => (typeof v === "number" || typeof v === "string" ? fmt(Number(v), summary.currency) : "");
+  const groups: { title: string; count: number; lines: string[] }[] = [
+    { title: "Price changes", count: summary.price_changed, lines: (ex.price_changed ?? []).map((e) => `${e.sku} ${e.name}: ${money(e.from)} → ${money(e.to)}`) },
+    { title: "Added", count: summary.added, lines: (ex.added ?? []).map((e) => `${e.sku} ${e.name}, ${money(e.price)}`) },
+    { title: "Removed", count: summary.removed, lines: (ex.removed ?? []).map((e) => `${e.sku} ${e.name}`) },
+    { title: "Renamed", count: summary.renamed, lines: (ex.renamed ?? []).map((e) => `${e.sku}: “${e.from}” → “${e.to}”`) },
+    { title: "Shared codes given a clearer SKU", count: summary.recoded, lines: (ex.recoded ?? []).map((e) => `${e.from} → ${e.to}`) },
+  ].filter((g) => g.count > 0);
+
+  return (
+    <details className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm">
+      <summary className="cursor-pointer">
+        Last upload, {new Date(at).toLocaleDateString("en-GB")}: {describeImport(summary).replace(/^Imported [^.]*\. /, "")}
+      </summary>
+      {groups.map((g) => (
+        <div key={g.title} className="mt-2">
+          <p className="font-medium">
+            {g.title} ({g.count})
+          </p>
+          <ul className="mt-1 space-y-0.5 text-xs text-neutral-700">
+            {g.lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          {g.count > g.lines.length && <p className="hint">Showing the first {g.lines.length}.</p>}
+        </div>
+      ))}
+    </details>
   );
 }

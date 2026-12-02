@@ -132,3 +132,30 @@ export const SUBMIT_TOOL_SCHEMA = {
   },
   required: ["summary", "options"],
 };
+
+// UK import VAT. Goods from outside the UK attract 20% on the goods plus
+// shipping, whether the shop collects it or it's paid on arrival.
+export const UK_VAT_RATE = 0.2;
+
+type Costs = { landed_unit_gbp: number; shipping_gbp: number; tax_estimate_gbp: number };
+
+// Makes sure a non-UK option includes at least UK import VAT, so the club
+// collects enough. UK prices already include VAT and are left alone, as are
+// options whose region is unknown.
+export function withImportVat<T extends Costs>(
+  option: T,
+  region: string | null | undefined,
+): T & { vat_added: boolean } {
+  if (!region || region === "UK") return { ...option, vat_added: false };
+  const goods = Math.max(0, option.landed_unit_gbp - option.shipping_gbp - option.tax_estimate_gbp);
+  const vat = round2((goods + option.shipping_gbp) * UK_VAT_RATE);
+  if (option.tax_estimate_gbp + 0.01 >= vat) return { ...option, vat_added: false };
+  return {
+    ...option,
+    tax_estimate_gbp: vat,
+    landed_unit_gbp: round2(goods + option.shipping_gbp + vat),
+    vat_added: true,
+  };
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;

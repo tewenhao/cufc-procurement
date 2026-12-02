@@ -9,6 +9,7 @@ import { updateSupplier } from "../actions";
 import { ArchiveButton } from "./archive-button";
 import { PriceList } from "./price-list";
 import { importPriceList } from "./price-list-actions";
+import type { ImportSummary } from "@/lib/price-list/summary";
 import { SupplierForm } from "../supplier-form";
 
 export const metadata: Metadata = { title: "Supplier" };
@@ -31,11 +32,22 @@ export default async function SupplierPage({ params }: PageProps<"/suppliers/[id
 
   const { data: priceRows } = await supabase
     .from("price_list_items")
-    .select("sku, name, section, unit_price, currency, url, list_date, source_file, imported_at")
+    .select("sku, order_code, name, section, unit_price, currency, url, list_date, source_file, imported_at")
     .eq("supplier_id", id)
     .order("sku")
     .range(0, 4999);
   const priceItems = priceRows ?? [];
+
+  // What changed in the latest upload (officers can read the audit log).
+  const { data: lastImport } = await supabase
+    .from("audit_events")
+    .select("occurred_at, details")
+    .eq("entity_table", "suppliers")
+    .eq("entity_id", id)
+    .eq("event_type", "price_list.imported")
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   return (
     <AppShell profile={profile} title={supplier.name}>
@@ -63,6 +75,11 @@ export default async function SupplierPage({ params }: PageProps<"/suppliers/[id
         importedAt={priceItems[0]?.imported_at ?? null}
         canImport={canEdit}
         importAction={importPriceList.bind(null, supplier.id)}
+        lastImport={
+          lastImport
+            ? { at: lastImport.occurred_at as string, summary: lastImport.details as ImportSummary }
+            : null
+        }
       />
       <section className="mt-8">
         <h2 className="mb-2 font-medium">Past orders</h2>

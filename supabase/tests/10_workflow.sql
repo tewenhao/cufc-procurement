@@ -121,5 +121,15 @@ select pg_temp.act('', $q$do $x$ begin
     from requests r, price_list_items p where r.item = 'Body wires' and p.sku = 'UF-5015M';
 end $x$$q$) as agent_cites_price_list;
 select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'y.xlsx')$$) as reimport_replaces;
+-- comparing uploads: UF-2044 starts being reused for two jackets, a price
+-- changes, a name changes, one product goes and one arrives
+select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"UF-2044","name":"Jacket 800N","price":169.95},{"sku":"B1","name":"Blade","price":40},{"sku":"W1","name":"Wire","price":3},{"sku":"G1","name":"Glove","price":20},{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'a.xlsx')$$) as upload_a;
+create temp table before_ids as select sku, id from price_list_items;
+select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"UF-2044-800N","order_code":"UF-2044","name":"Jacket 800N","price":169.95},{"sku":"UF-2044-350N","order_code":"UF-2044","name":"Jacket 350N","price":74.25},{"sku":"B1","name":"Blade","price":42.5},{"sku":"W1","name":"Body wire","price":3},{"sku":"M1","name":"Mask","price":90},{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'b.xlsx')$$) as upload_b;
+select details - 'examples' - 'currency' - 'list_date' - 'file' as summary from audit_events where event_type = 'price_list.imported' order by id desc limit 1;
+select details -> 'examples' -> 'recoded' as recoded, details -> 'examples' -> 'price_changed' -> 0 ->> 'to' as new_blade_price from audit_events where event_type = 'price_list.imported' order by id desc limit 1;
+select (select id from price_list_items where sku = 'UF-2044-800N') = (select id from before_ids where sku = 'UF-2044') as recoded_row_kept_its_id;
+select string_agg(sku || '=' || order_code, ',' order by sku) as order_codes from price_list_items;
+select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'y.xlsx')$$) as reimport_again;
 select count(*) = 1 as listing_kept_after_reimport from listings where reason = 'From the bulk-buy list' and price_list_item_id is not null;
 select count(*) = 1 as old_rows_replaced from price_list_items;

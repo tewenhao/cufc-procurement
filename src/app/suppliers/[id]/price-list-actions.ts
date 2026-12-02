@@ -5,6 +5,7 @@ import { z } from "zod";
 import { checkRole, type ActionState } from "@/lib/auth";
 import { parsePriceList } from "@/lib/price-list/parse";
 import { createClient } from "@/lib/supabase/server";
+import { describeImport, type ImportSummary } from "@/lib/price-list/summary";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -56,9 +57,5 @@ export async function importPriceList(
   if (error) return { error: "Couldn't save the price list. Try again." };
 
   revalidatePath(`/suppliers/${supplierId}`);
-  return {
-    ok: `Imported ${data} products in ${currency} from ${parsed.sheets.length} sheets.${
-      parsed.skipped ? ` ${parsed.skipped} rows weren't products and were skipped.` : ""
-    }`,
-  };
+  return { ok: describeImport(data as ImportSummary) };
 }

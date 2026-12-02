@@ -140,6 +140,7 @@ export type PriceListItem = {
   id: string;
   supplier_id: string;
   sku: string;
+  order_code: string;
   name: string;
   section: string | null;
   url: string | null;

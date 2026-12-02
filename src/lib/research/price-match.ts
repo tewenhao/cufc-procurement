@@ -6,6 +6,7 @@ export type PriceItem = {
   supplier_id: string;
   supplier_name: string;
   sku: string;
+  order_code: string;
   name: string;
   section: string | null;
   unit_price: number;
