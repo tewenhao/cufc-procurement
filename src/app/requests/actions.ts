@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { checkRole, type ActionState } from "@/lib/auth";
+import { notify, notifyLater } from "@/lib/push/notify";
 import { runResearch } from "@/lib/research/agent";
 import { createClient } from "@/lib/supabase/server";
 
@@ -34,7 +35,10 @@ const requestSchema = z.object({
 // Runs after the response is sent. Without `fresh`, a recent identical
 // search is reused instead of paying for a new one.
 function scheduleResearch(requestId: string, fresh = false) {
-  after(() => runResearch(requestId, { fresh }));
+  after(async () => {
+    await runResearch(requestId, { fresh });
+    await notify("shortlisted", requestId, null);
+  });
 }
 
 function refresh(id?: string) {
@@ -76,6 +80,7 @@ export async function createRequest(
   if (error || !data) return { error: "Couldn't save the request. Try again." };
 
   if (data.status === "researching") scheduleResearch(data.id);
+  if (data.status === "suggested") notifyLater("suggested", data.id, auth.profile.id);
   refresh();
   redirect(`/requests/${data.id}`);
 }
@@ -209,6 +214,7 @@ export async function pickOption(
 
   // A fresh send clears any earlier rejection note; the audit log keeps it.
   const result = await setStatus(id, "awaiting_approval", null);
+  if (result?.ok) notifyLater("submitted", id, auth.profile.id);
   return result?.ok ? { ok: "Sent to the treasurer for approval." } : result;
 }
 
@@ -222,6 +228,7 @@ export async function approveRequest(id: string): Promise<ActionState> {
   const auth = await checkRole(["treasurer"]);
   if ("error" in auth) return { error: auth.error };
   const result = await setStatus(id, "approved");
+  if (result?.ok) notifyLater("approved", id, auth.profile.id);
   return result?.ok ? { ok: "Approved." } : result;
 }
 
@@ -234,5 +241,7 @@ export async function rejectRequest(
   if ("error" in auth) return { error: auth.error };
   const note = noteSchema.parse(String(formData.get("note") ?? ""));
   if (!note) return { error: "Say why, so the armourer knows what to change." };
-  return setStatus(id, "rejected", note);
+  const result = await setStatus(id, "rejected", note);
+  if (result?.ok) notifyLater("rejected", id, auth.profile.id);
+  return result;
 }

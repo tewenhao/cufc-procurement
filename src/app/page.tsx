@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { NotificationsCard } from "./notifications-card";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { needsMe, orderOf } from "@/lib/stage";
@@ -80,6 +81,7 @@ export default async function HomePage() {
               </p>
             </Link>
           ))}
+        {process.env.VAPID_PUBLIC_KEY && <NotificationsCard publicKey={process.env.VAPID_PUBLIC_KEY} />}
       </div>
     </AppShell>
   );

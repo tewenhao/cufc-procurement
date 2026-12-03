@@ -20,6 +20,7 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - Sign-in: Supabase's built-in email sends only 2 sign-in emails an hour for the whole app (it can't be raised without a custom email service). When that runs out, an armourer or the treasurer opens People, taps "Sign-in link" next to the person and sends the copied message on WhatsApp. It holds a one-time link and a code (entered via "I have a code" on the sign-in page), valid for an hour. Only a treasurer can create one for a treasurer, and every link is logged. The email template for a future custom email service is in supabase/templates/magic-link.html.
 - Members see a short version of the agent's reasoning; armourers and the treasurer see the full note, price workings and evidence.
 - The shortlist sorts by match or price and filters by region, stock and starred suppliers. Armourers pick an option and quantity and send it to the treasurer, who approves or rejects with a reason.
+- Push notifications (no email): each person turns them on per device from Home. On iPhone the app must be added to the home screen first (iOS 16.4 or later). Who hears what: a member's suggestion → armourers; options ready → the requester (and armourers, for a suggestion); sent for approval → the treasurer; approved or rejected (with the reason) → the requester and the armourer who sent it; purchase recorded → the treasurer; repaid → whoever paid; received → the requester. Nobody is told about their own action. Every morning at 08:00 UTC, Vercel Cron reminds the treasurer of anything that has waited over a day, and armourers see "Waiting over a day for approval" on the request. A device that signs in to another account moves to that account. Without the VAPID keys below, the Notifications card stays hidden and nothing is sent.
 - Research runs after the response (`after()` with `maxDuration = 300`), so pages stay fast; the request page refreshes until results arrive and offers a retry if it stalls.
 
 ### Slice 1
@@ -32,7 +33,7 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - Append-only, hash-chained audit log written by triggers, with a tamper check on the Activity page.
 - Installable as an app (PWA manifest and icons).
 
-Next: slice 3 (payment, receipts, reimbursement, received, notifications).
+Next: the termly spend tracker.
 
 ## Stack
 
@@ -67,6 +68,13 @@ Costs are kept down in four ways:
 - **A daily cap.** At most `RESEARCH_DAILY_LIMIT` fresh searches a day (default 20). Officers see each run's searches and tokens on the request page.
 
 Create an API key in the [Claude Console](https://platform.claude.com) and set `ANTHROPIC_API_KEY` in `.env.local` and in Vercel. Set a monthly spend limit in the Console. Without the key, requests are saved but research reports that it isn't set up.
+
+### Notifications
+
+Push needs a VAPID key pair and a cron secret, set in Vercel (Settings > Environment Variables, Production), then redeploy:
+
+- `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: generate with `npx web-push generate-vapid-keys`. The private key is a secret. Changing the pair later turns everyone's notifications off until they turn them on again.
+- `CRON_SECRET`: any long random string (`openssl rand -hex 32`). Vercel Cron sends it to `/api/cron/approval-reminders`; other callers are refused.
 
 ### 2. Run locally
 

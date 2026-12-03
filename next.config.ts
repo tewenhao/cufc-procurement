@@ -7,6 +7,15 @@ const nextConfig: NextConfig = {
     // Price list spreadsheets are uploaded through a server action.
     serverActions: { bodySizeLimit: "6mb" },
   },
+  // The service worker must never be served stale.
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+      },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

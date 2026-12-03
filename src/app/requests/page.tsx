@@ -4,7 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { StatusBadge, gbp } from "@/components/status-badge";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { approvedStep, isFinished, needsMe, orderOf } from "@/lib/stage";
+import { approvedStep, isFinished, needsMe, orderOf, waitingOverADay } from "@/lib/stage";
 import type { ProcurementRequest } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Requests" };
@@ -23,7 +23,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/request
   const query = supabase
     .from("requests")
     .select(
-      "id, kind, requester_id, item, quantity, budget_gbp, needed_by, status, created_at, orders(payment_status, delivery_status)",
+      "id, kind, requester_id, item, quantity, budget_gbp, needed_by, status, created_at, updated_at, orders(payment_status, delivery_status)",
     )
     .order("created_at", { ascending: false })
     .limit(300);
@@ -103,6 +103,9 @@ export default async function RequestsPage({ searchParams }: PageProps<"/request
                 </p>
                 {r.mine && (
                   <p className="mt-1 text-xs font-medium text-brand-700">Needs you</p>
+                )}
+                {waitingOverADay(r.status, r.updated_at) && profile.role !== "member" && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">Waiting over a day for approval</p>
                 )}
               </Link>
             </li>

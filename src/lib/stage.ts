@@ -36,3 +36,10 @@ export function needsMe(role: Profile["role"], status: RequestStatus, order: Ord
   }
   return false;
 }
+
+// An approval that has waited over a day; the treasurer gets a daily
+// reminder. A request waiting for approval doesn't change, so updated_at is
+// when it was sent.
+export function waitingOverADay(status: RequestStatus, updatedAt: string, now = Date.now()): boolean {
+  return status === "awaiting_approval" && now - new Date(updatedAt).getTime() > 24 * 60 * 60 * 1000;
+}

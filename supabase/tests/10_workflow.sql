@@ -155,3 +155,17 @@ select pg_temp.act(:'E', $$select public.authorise_sign_in_link('00000000-0000-0
 select pg_temp.act(:'E', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000b1')$$) as armourer_link_for_member;
 select pg_temp.act(:'A', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000e1')$$) as treasurer_link_for_armourer;
 select count(*) = 2 as links_logged from audit_events where event_type = 'auth.sign_in_link_created';
+
+-- push subscriptions: saved for yourself only; a device that changes
+-- account moves to the new one; nobody reads anyone else's
+select pg_temp.act('', $$select public.save_push_subscription('https://push.example/abc', 'k', 'a')$$, true) as signed_out_save_blocked;
+select pg_temp.act(:'R', $$select public.save_push_subscription('http://push.example/abc', 'k', 'a')$$, true) as non_https_blocked;
+select pg_temp.act(:'R', $$select public.save_push_subscription('https://push.example/abc', 'k', 'a')$$) as member_saves_device;
+select pg_temp.act(:'R', $$select public.save_push_subscription('https://push.example/abc', 'k2', 'a2')$$) as member_saves_again;
+select count(*) = 1 and min(p256dh) = 'k2' as resave_updates_in_place from push_subscriptions;
+select pg_temp.act(:'A', $q$do $x$ begin if (select count(*) from push_subscriptions) > 0 then raise exception 'saw another person''s device'; end if; end $x$$q$) as treasurer_sees_none_of_others;
+select pg_temp.act(:'A', $$select public.save_push_subscription('https://push.example/abc', 'k3', 'a3')$$) as same_device_new_account;
+select user_id = '00000000-0000-0000-0000-0000000000a1' and count(*) over () = 1 as device_moved_to_treasurer from push_subscriptions;
+select pg_temp.act(:'R', $$delete from push_subscriptions$$) as member_cannot_delete_others;
+select count(*) = 1 as still_there from push_subscriptions;
+select public.verify_audit_chain() = 5 as audit_chain_unchanged_by_push;

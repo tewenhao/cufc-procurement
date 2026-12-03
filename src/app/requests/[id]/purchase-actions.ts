@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkRole, type ActionState } from "@/lib/auth";
+import { notifyLater } from "@/lib/push/notify";
 import { createClient } from "@/lib/supabase/server";
 
 const purchaseSchema = z.object({
@@ -63,6 +64,8 @@ export async function recordPurchase(
     };
   }
 
+  // A correction to an existing purchase doesn't notify again.
+  if (order.payment_status === "unpaid") notifyLater("paid", requestId, auth.profile.id);
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/requests");
   return { ok: "Purchase recorded. The treasurer can now repay it." };
@@ -81,6 +84,7 @@ export async function markReimbursed(requestId: string): Promise<ActionState> {
     .eq("payment_status", "paid")
     .select("id");
   if (error || !data?.length) return { error: "Couldn't mark it repaid. Refresh and try again." };
+  notifyLater("reimbursed", requestId, auth.profile.id);
 
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/requests");
@@ -107,6 +111,7 @@ export async function markReceived(requestId: string): Promise<ActionState> {
     };
   }
 
+  notifyLater("received", requestId, auth.profile.id);
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/requests");
   return { ok: "Marked as received." };
