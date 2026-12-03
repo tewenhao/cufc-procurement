@@ -61,10 +61,12 @@ export function NoteForm({
   action,
   label,
   placeholder,
+  required = false,
 }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   label: string;
   placeholder: string;
+  required?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState(action, undefined);
@@ -78,7 +80,7 @@ export function NoteForm({
   }
   return (
     <form action={formAction} className="w-full space-y-2">
-      <textarea name="note" rows={2} placeholder={placeholder} className="input" />
+      <textarea name="note" rows={2} placeholder={placeholder} required={required} className="input" />
       <div className="flex gap-2">
         <button disabled={pending} className="btn-secondary">
           {pending ? "Saving…" : label}

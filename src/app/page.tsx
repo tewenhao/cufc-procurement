@@ -6,7 +6,10 @@ import type { Profile, RequestStatus } from "@/lib/types";
 
 // What each role should act on first.
 const NEEDS: Record<Profile["role"], { statuses: RequestStatus[]; label: string }> = {
-  armourer: { statuses: ["suggested", "shortlisted"], label: "suggestions to triage or options to pick" },
+  armourer: {
+    statuses: ["suggested", "shortlisted", "approved", "rejected"],
+    label: "waiting for you to triage, pick, buy or revise",
+  },
   treasurer: { statuses: ["awaiting_approval"], label: "waiting for your approval" },
   member: { statuses: [], label: "" },
 };

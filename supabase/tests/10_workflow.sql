@@ -47,6 +47,12 @@ select pg_temp.act(:'E', $$update requests set status='approved'$$, true) as arm
 select pg_temp.act(:'E', $$update orders set approved_by='00000000-0000-0000-0000-0000000000e1'$$, true) as forge_approval;
 select pg_temp.act('', $$update requests set status='approved'$$, true) as server_approve;
 select pg_temp.act(:'E', $$update orders set payment_status='paid', payer_id='00000000-0000-0000-0000-0000000000e1', amount_paid_gbp=252, receipt_path='r.pdf'$$, true) as pay_before_approval;
+-- rejection is not a dead end: an armourer revises and sends again
+select pg_temp.act(:'A', $$update requests set status='rejected', status_note='Too expensive'$$) as treasurer_rejects;
+select pg_temp.act(:'A', $$update requests set status='shortlisted'$$, true) as treasurer_cannot_revise;
+select pg_temp.act(:'R', $$update requests set status='shortlisted'$$, true) as member_cannot_revise;
+select pg_temp.act(:'E', $$update requests set status='shortlisted'$$) as armourer_revises_rejected;
+select pg_temp.act(:'E', $$update requests set status='awaiting_approval', status_note=null$$) as armourer_resends;
 select pg_temp.act(:'A', $$update requests set status='approved'$$) as treasurer_approves;
 select approved_by = :'A'::uuid as stamped_by_ali, approved_at is not null as stamped_time from orders;
 select pg_temp.act(:'E', $$update orders set listing_id=listing_id, quantity=5$$, true) as change_qty_after_approval;

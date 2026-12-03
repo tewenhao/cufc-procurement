@@ -149,7 +149,7 @@ export async function rerunResearch(id: string): Promise<ActionState> {
   const { data } = await supabase.from("requests").select("status").eq("id", id).single();
   if (!data) return { error: "Request not found." };
 
-  if (data.status !== "shortlisted" && data.status !== "researching") {
+  if (!["shortlisted", "researching", "rejected"].includes(data.status)) {
     return { error: "Research can't run at this stage." };
   }
   const result = await setStatus(id, "researching", undefined, FRESH_RESEARCH());
@@ -207,7 +207,8 @@ export async function pickOption(
       });
   if (error) return { error: "Couldn't save your choice. Refresh and try again." };
 
-  const result = await setStatus(id, "awaiting_approval");
+  // A fresh send clears any earlier rejection note; the audit log keeps it.
+  const result = await setStatus(id, "awaiting_approval", null);
   return result?.ok ? { ok: "Sent to the treasurer for approval." } : result;
 }
 
@@ -231,5 +232,7 @@ export async function rejectRequest(
 ): Promise<ActionState> {
   const auth = await checkRole(["treasurer"]);
   if ("error" in auth) return { error: auth.error };
-  return setStatus(id, "rejected", noteSchema.parse(String(formData.get("note") ?? "")));
+  const note = noteSchema.parse(String(formData.get("note") ?? ""));
+  if (!note) return { error: "Say why, so the armourer knows what to change." };
+  return setStatus(id, "rejected", note);
 }

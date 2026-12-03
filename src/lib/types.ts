@@ -77,6 +77,9 @@ export const OPEN_STATUSES: RequestStatus[] = [
   "researching",
   "shortlisted",
   "awaiting_approval",
+  // Still to buy, or to revise after the treasurer said no.
+  "approved",
+  "rejected",
 ];
 
 export type ProcurementRequest = {

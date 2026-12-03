@@ -13,7 +13,7 @@ type View = keyof typeof VIEWS;
 
 // What each role should act on first.
 const NEEDS_ME: Record<Profile["role"], RequestStatus[]> = {
-  armourer: ["suggested", "shortlisted"],
+  armourer: ["suggested", "shortlisted", "approved", "rejected"],
   treasurer: ["awaiting_approval"],
   member: [],
 };

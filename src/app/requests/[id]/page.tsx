@@ -41,6 +41,12 @@ function researchStalled(request: ProcurementRequest): boolean {
   return age > STALL_MINUTES * 60_000;
 }
 
+// The latest research run's options (earlier runs stay in the audit log).
+function shortlistRowsFor(listings: Listing[], since: string | null): Listing[] {
+  const latest = since ? listings.filter((l) => l.found_at >= since) : listings;
+  return latest.length ? latest : listings;
+}
+
 // True when two timestamps are more than a few seconds apart (an insert
 // stamps both at once; approval stamps updated_at with approved_at).
 function changedSince(later: string, earlier: string): boolean {
@@ -92,6 +98,49 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
 
   const isArmourer = profile.role === "armourer";
   const isTreasurer = profile.role === "treasurer";
+  const isOfficer = isArmourer || isTreasurer;
+
+  // Who decided, and when the choice last changed, from the audit log
+  // (officers can read it). Approval stamps the order itself, so the
+  // order's updated_at can't show earlier changes.
+  let decision: { status: string; by: string | null; at: string } | null = null;
+  let choiceChangedAt: string | null = null;
+  if (isOfficer) {
+    const [{ data: decisionRow }, { data: orderEvents }] = await Promise.all([
+      supabase
+        .from("audit_events")
+        .select("event_type, actor_id, occurred_at")
+        .eq("entity_table", "requests")
+        .eq("entity_id", id)
+        .in("event_type", ["requests.status.approved", "requests.status.rejected"])
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      order
+        ? supabase
+            .from("audit_events")
+            .select("occurred_at, details")
+            .eq("entity_table", "orders")
+            .eq("entity_id", order.id)
+            .eq("event_type", "orders.updated")
+            .order("id", { ascending: false })
+            .limit(20)
+        : Promise.resolve({ data: [] as { occurred_at: string; details: unknown }[] }),
+    ]);
+    if (decisionRow) {
+      decision = {
+        status: (decisionRow.event_type as string).split(".").pop()!,
+        by: decisionRow.actor_id as string | null,
+        at: decisionRow.occurred_at as string,
+      };
+    }
+    const change = (orderEvents ?? []).find((e) => {
+      const changes = ((e.details as { changes?: object })?.changes ?? {}) as Record<string, unknown>;
+      return "listing_id" in changes || "quantity" in changes;
+    });
+    choiceChangedAt = change ? (change.occurred_at as string) : null;
+  }
+  const others = shortlistRowsFor(listings, request.research_started_at).filter((l) => l.id !== chosen?.id);
   const isRequester = request.requester_id === profile.id;
   const stalled = researchStalled(request);
 
@@ -135,7 +184,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
               `Avoid: ${request.blocked_supplier_ids.map((s) => supplierNames.get(s)).filter(Boolean).join(", ")}.`}
           </p>
         )}
-        {request.status_note && (
+        {request.status_note && request.status !== "rejected" && (
           <p className="rounded-md bg-neutral-50 p-2 text-sm">
             <span className="font-medium">Note:</span> {request.status_note}
           </p>
@@ -267,13 +316,52 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
             delivered (estimate)
           </p>
           <p className="text-sm text-neutral-700">{chosen.reason}</p>
+          {isOfficer && (
+            <details className="text-xs text-neutral-500">
+              <summary className="cursor-pointer">
+                {chosen.price_list_item_id ? "Price breakdown and price list entry" : "Price breakdown and what the page said"}
+              </summary>
+              <p className="mt-1">
+                Listed at {chosen.unit_price} {chosen.currency} · shipping {gbp.format(chosen.shipping_gbp)} · tax{" "}
+                {gbp.format(chosen.tax_estimate_gbp)} (estimates)
+                {chosen.region ? ` · ${chosen.region}` : ""}
+                {chosen.in_stock === true ? " · In stock" : chosen.in_stock === false ? " · Out of stock" : ""}
+              </p>
+              {chosen.evidence && <p className="mt-1 italic">“{chosen.evidence}”</p>}
+            </details>
+          )}
+          {isOfficer && others.length > 0 && (
+            <details className="text-xs text-neutral-600">
+              <summary className="cursor-pointer">The other {others.length} options the agent found</summary>
+              <ul className="mt-1 space-y-1">
+                {[...others]
+                  .sort((a, b) => a.landed_unit_gbp - b.landed_unit_gbp)
+                  .map((l) => (
+                    <li key={l.id}>
+                      {l.url ? (
+                        <a href={l.url} target="_blank" rel="noreferrer" className="hover:underline">
+                          {l.title}
+                        </a>
+                      ) : (
+                        l.title
+                      )}{" "}
+                      · {l.supplier_name}
+                      {l.region ? ` · ${l.region}` : ""}
+                      {l.in_stock === false ? " · out of stock" : ""} · {gbp.format(l.landed_unit_gbp)} each,{" "}
+                      {gbp.format(l.landed_unit_gbp * order.quantity)} for {order.quantity}
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
           <p className="text-xs text-neutral-500">
             First sent by {names.get(order.submitted_by) ?? "an armourer"} on{" "}
             {timeFmt.format(new Date(order.submitted_at))}
-            {changedSince(order.updated_at, order.submitted_at) &&
-            (!order.approved_at || changedSince(order.updated_at, order.approved_at))
-              ? ` · Last changed ${timeFmt.format(new Date(order.updated_at))}`
-              : ""}
+            {choiceChangedAt && changedSince(choiceChangedAt, order.submitted_at)
+              ? ` · Last changed ${timeFmt.format(new Date(choiceChangedAt))}`
+              : !isOfficer && changedSince(order.updated_at, order.submitted_at) && !order.approved_at
+                ? ` · Last changed ${timeFmt.format(new Date(order.updated_at))}`
+                : ""}
             {order.approved_by && order.approved_at
               ? ` · Approved by ${names.get(order.approved_by) ?? "the treasurer"} on ${timeFmt.format(new Date(order.approved_at))}`
               : ""}
@@ -293,6 +381,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
                     action={rejectRequest.bind(null, id_)}
                     label="Reject"
                     placeholder="Reason, e.g. too expensive, try UNIC first"
+                    required
                   />
                 </>
               )}
@@ -307,6 +396,33 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
             </div>
           )}
 
+          {request.status === "rejected" && (
+            <div className="space-y-2 pt-1">
+              <p className="text-sm text-red-800">
+                Rejected
+                {decision?.status === "rejected"
+                  ? ` by ${decision.by ? (names.get(decision.by) ?? "the treasurer") : "the treasurer"} on ${timeFmt.format(new Date(decision.at))}`
+                  : ""}
+                {request.status_note ? `: ${request.status_note}` : "."}
+              </p>
+              {isArmourer && (
+                <div className="flex flex-wrap gap-2">
+                  <ActionButton
+                    action={withdrawFromApproval.bind(null, id_)}
+                    label="Change choice"
+                    variant="primary"
+                  />
+                  <ActionButton
+                    action={rerunResearch.bind(null, id_)}
+                    label="Search again"
+                    variant="ghost"
+                    confirm="Run the research again?"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           {request.status === "approved" && (
             <p className="pt-1 text-sm text-green-800">
               Approved. Buy it from the supplier&apos;s site. Recording payment and receipts comes in the
@@ -317,7 +433,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
       )}
 
       {/* Cancel an open request */}
-      {isArmourer && ["researching", "shortlisted", "awaiting_approval"].includes(request.status) && (
+      {isArmourer && ["researching", "shortlisted", "awaiting_approval", "approved", "rejected"].includes(request.status) && (
         <ActionButton
           action={cancelRequest.bind(null, id_)}
           label="Cancel request"

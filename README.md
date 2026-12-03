@@ -14,6 +14,8 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - VAT: anything from outside the UK gets at least 20% UK import VAT on goods plus shipping, checked in code after the agent replies, so totals sent for approval include it.
 - Avoiding a supplier also drops that brand's products from other shops (a UNIC blade sold by Excalibur), but not the other shop's other products.
 - Out-of-stock options are hidden until you tick "Show out of stock".
+- The treasurer must give a reason to reject. The request shows who rejected it, when and why, and an armourer can change the choice and send it again, search again, or cancel. Approved and rejected requests stay under "Open" until they are bought or cancelled.
+- On the chosen option, armourers and the treasurer see the price workings, the evidence and the other options the agent found, cheapest first.
 - Members see a short version of the agent's reasoning; armourers and the treasurer see the full note, price workings and evidence.
 - The shortlist sorts by match or price and filters by region, stock and starred suppliers. Armourers pick an option and quantity and send it to the treasurer, who approves or rejects with a reason.
 - Research runs after the response (`after()` with `maxDuration = 300`), so pages stay fast; the request page refreshes until results arrive and offers a retry if it stalls.
