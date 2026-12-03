@@ -32,6 +32,7 @@ type Context = {
   requestItems: Map<string, string>;
   requestOf: Map<string, string>; // order, listing or enquiry id -> request id
   supplierNames: Map<string, string>;
+  personNames: Map<string, string>;
 };
 
 // The request an event belongs to, if any.
@@ -50,6 +51,7 @@ function describe(e: AuditEvent, ctx: Context): string {
   const ownName =
     (row.name ?? row.full_name ?? row.item ?? row.title) as string | undefined ??
     (e.entity_table === "suppliers" && e.entity_id ? ctx.supplierNames.get(e.entity_id) : undefined) ??
+    (e.entity_table === "profiles" && e.entity_id ? ctx.personNames.get(e.entity_id) : undefined) ??
     (e.entity_table === "requests" ? requestItem : undefined);
   const suffix = ownName ? `: ${ownName}` : "";
   // For options, orders and enquiries, say which request they belong to.
@@ -67,6 +69,10 @@ function describe(e: AuditEvent, ctx: Context): string {
   if (e.event_type.endsWith(".deleted")) return `Removed ${thing}${suffix}${forRequest}`;
   if (e.event_type.includes(".status.")) {
     return `Moved ${thing}${suffix} to ${e.event_type.split(".status.")[1].replace(/_/g, " ")}`;
+  }
+  const roleChange = (e.details.changes as { role?: { to?: string } } | undefined)?.role;
+  if (e.entity_table === "profiles" && roleChange?.to) {
+    return `Made ${ownName ?? "someone"} ${roleChange.to === "armourer" ? "an armourer" : `a ${roleChange.to}`}`;
   }
   const changes = Object.keys((e.details.changes ?? {}) as object).map(
     (c) => FIELD_LABEL[c] ?? c.replace(/_ids?$/, "").replace(/_/g, " "),
@@ -104,11 +110,12 @@ export default async function ActivityPage() {
   // can name them.
   const idsFor = (table: string) =>
     [...new Set(list.filter((e) => e.entity_table === table && e.entity_id).map((e) => e.entity_id!))];
-  const [orderRows, listingRows, enquiryRows, supplierRows] = await Promise.all([
+  const [orderRows, listingRows, enquiryRows, supplierRows, profileRows] = await Promise.all([
     lookup(supabase, "orders", "id, request_id", idsFor("orders")),
     lookup(supabase, "listings", "id, request_id", idsFor("listings")),
     lookup(supabase, "enquiries", "id, request_id", idsFor("enquiries")),
     lookup(supabase, "suppliers", "id, name", idsFor("suppliers")),
+    lookup(supabase, "profiles", "id, full_name", idsFor("profiles")),
   ]);
   const requestOf = new Map<string, string>(
     [...orderRows, ...listingRows, ...enquiryRows].map((r) => [r.id, r.request_id as string]),
@@ -116,6 +123,7 @@ export default async function ActivityPage() {
   const ctx: Context = {
     requestOf,
     supplierNames: new Map(supplierRows.map((r) => [r.id, r.name as string])),
+    personNames: new Map(profileRows.map((r) => [r.id, r.full_name as string])),
     requestItems: new Map(),
   };
   const requestIds = [...new Set(list.map((e) => requestIdOf(e, ctx)).filter(Boolean) as string[])];
