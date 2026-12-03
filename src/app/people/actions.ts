@@ -5,6 +5,7 @@ import { z } from "zod";
 import { checkRole, type ActionState } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { siteOrigin } from "@/lib/site-origin";
 
 const roleSchema = z.enum(["armourer", "treasurer", "member"]);
 
@@ -112,4 +113,36 @@ export async function updateMyDetails(
   revalidatePath("/people");
   revalidatePath("/");
   return { ok: "Saved." };
+}
+
+export type SignInLinkState =
+  | undefined
+  | { error: string }
+  | { link: string; code: string; email: string; name: string };
+
+// A one-time sign-in link and code for someone else, to send them on
+// WhatsApp when sign-in emails aren't getting through. The database decides
+// who may create one (never an armourer for a treasurer) and logs it.
+export async function createSignInLink(
+  userId: string,
+  name: string,
+): Promise<SignInLinkState> {
+  const auth = await checkRole(["armourer", "treasurer"]);
+  if ("error" in auth) return { error: auth.error };
+  if (!z.uuid().safeParse(userId).success) return { error: "Unknown person." };
+
+  const supabase = await createClient();
+  const { data: email, error: denied } = await supabase.rpc("authorise_sign_in_link", {
+    p_target: userId,
+  });
+  if (denied || typeof email !== "string") {
+    return { error: denied?.message ?? "You can't create a sign-in link for this person." };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  if (error || !data.properties) return { error: "Couldn't create the link. Try again." };
+
+  const link = `${await siteOrigin()}/auth/confirm?token_hash=${data.properties.hashed_token}&type=magiclink`;
+  return { link, code: data.properties.email_otp, email, name };
 }

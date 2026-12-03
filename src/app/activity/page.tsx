@@ -60,6 +60,9 @@ function describe(e: AuditEvent, ctx: Context): string {
     const d = e.details as unknown as ImportSummary;
     return `Uploaded price list${suffix}${d.file ? ` (${d.file})` : ""}. ${describeImport(d).replace(/^Imported /, "")}`;
   }
+  if (e.event_type === "auth.sign_in_link_created") {
+    return `Created a sign-in link for ${(e.details as { for?: string }).for ?? "someone"}`;
+  }
   if (e.event_type.endsWith(".created")) return `Added ${thing}${suffix}${forRequest}`;
   if (e.event_type.endsWith(".deleted")) return `Removed ${thing}${suffix}${forRequest}`;
   if (e.event_type.includes(".status.")) {

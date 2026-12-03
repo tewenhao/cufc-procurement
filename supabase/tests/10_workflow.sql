@@ -139,3 +139,11 @@ select string_agg(sku || '=' || order_code, ',' order by sku) as order_codes fro
 select pg_temp.act(:'E', $$select public.import_price_list((select id from suppliers where name='UNIC'), '[{"sku":"Z","name":"Only one","price":1}]', 'EUR', null, 'y.xlsx')$$) as reimport_again;
 select count(*) = 1 as listing_kept_after_reimport from listings where reason = 'From the bulk-buy list' and price_list_item_id is not null;
 select count(*) = 1 as old_rows_replaced from price_list_items;
+
+-- sign-in links: officers only, never an armourer for a treasurer, logged
+select pg_temp.act(:'R', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000e1')$$, true) as member_link_blocked;
+select pg_temp.act(:'E', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000a1')$$, true) as armourer_link_for_treasurer_blocked;
+select pg_temp.act(:'E', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000e1')$$, true) as link_for_self_blocked;
+select pg_temp.act(:'E', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000b1')$$) as armourer_link_for_member;
+select pg_temp.act(:'A', $$select public.authorise_sign_in_link('00000000-0000-0000-0000-0000000000e1')$$) as treasurer_link_for_armourer;
+select count(*) = 2 as links_logged from audit_events where event_type = 'auth.sign_in_link_created';

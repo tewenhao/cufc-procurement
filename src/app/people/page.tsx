@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS, type Profile } from "@/lib/types";
 import { AddPersonForm, MyDetailsForm, RoleSelect } from "./forms";
+import { SignInLinkButton } from "./sign-in-link";
 
 export const metadata: Metadata = { title: "People" };
 
@@ -27,13 +28,16 @@ export default async function PeoplePage() {
         <section>
           <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white">
             {people.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="font-medium">
                     {p.full_name}
                     {p.id === profile.id && <span className="text-neutral-500"> (you)</span>}
                   </p>
                   <p className="truncate text-sm text-neutral-600">{p.email}</p>
+                  {p.id !== profile.id && (p.role !== "treasurer" || profile.role === "treasurer") && (
+                    <SignInLinkButton userId={p.id} name={p.full_name} />
+                  )}
                 </div>
                 {p.id === profile.id ? (
                   <span className="text-sm text-neutral-600">{ROLE_LABELS[p.role]}</span>
@@ -45,7 +49,8 @@ export default async function PeoplePage() {
           </ul>
           <p className="hint mt-2">
             At handover, give the incoming armourer or treasurer their role here, then set
-            yours to Member.
+            yours to Member. If someone can&apos;t get a sign-in email, create a sign-in link
+            and send it to them directly.
           </p>
         </section>
         <AddPersonForm />

@@ -16,9 +16,9 @@ export function LoginForm() {
     return (
       <form action={action} className="space-y-4">
         <p className="text-sm text-neutral-600">
-          We emailed a code to{" "}
+          {state.given ? "Enter the code you were sent for " : "We emailed a sign-in link to "}
           <span className="font-medium text-neutral-900">{state.email}</span>.
-          Enter it here, or tap the link in the email.
+          {state.given ? "" : " Tap the link in the email, or enter a code here if you have one."}
         </p>
         <label className="block">
           <span className="text-sm font-medium">Code</span>
@@ -75,7 +75,10 @@ export function LoginForm() {
         disabled={pending}
         className="btn-primary w-full"
       >
-        {pending ? "Sending…" : "Email me a sign-in code"}
+        {pending ? "Sending…" : "Email me a sign-in link"}
+      </button>
+      <button type="submit" name="intent" value="have_code" className="btn-ghost w-full">
+        I have a code
       </button>
     </form>
   );
