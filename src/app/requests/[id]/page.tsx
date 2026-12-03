@@ -425,8 +425,9 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
 
           {request.status === "approved" && (
             <p className="pt-1 text-sm text-green-800">
-              Approved. Buy it from the supplier&apos;s site. Recording payment and receipts comes in the
-              next update.
+              {isArmourer
+                ? "Approved. Buy it from the supplier's site. Recording payment and receipts comes in the next update."
+                : "Approved. An armourer will order it."}
             </p>
           )}
         </section>
