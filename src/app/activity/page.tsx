@@ -58,6 +58,9 @@ function describe(e: AuditEvent, ctx: Context): string {
   const forRequest =
     e.entity_table !== "requests" && requestItem ? ` for “${requestItem}”` : "";
 
+  if (e.event_type === "test_data.removed") {
+    return `Removed test data: “${requestItem ?? "a test request"}”. A usability test, not a real purchase.`;
+  }
   if (e.event_type === "price_list.imported") {
     const d = e.details as unknown as ImportSummary;
     return `Uploaded price list${suffix}${d.file ? ` (${d.file})` : ""}. ${describeImport(d).replace(/^Imported /, "")}`;
@@ -97,7 +100,7 @@ export default async function ActivityPage() {
   const profile = await requireRole(["armourer", "treasurer"]);
   const supabase = await createClient();
 
-  const [{ data: events }, { data: people }, { data: brokenAt, error: verifyError }] =
+  const [{ data: events }, { data: people }, { data: brokenAt, error: verifyError }, { data: testMarkers }] =
     await Promise.all([
       supabase
         .from("audit_events")
@@ -106,6 +109,12 @@ export default async function ActivityPage() {
         .limit(PAGE_SIZE),
       supabase.from("profiles").select("id, full_name"),
       supabase.rpc("verify_audit_chain"),
+      // Test data that was removed: its earlier entries stay (the log is
+      // append-only) and are labelled Test.
+      supabase
+        .from("audit_events")
+        .select("entity_id, details")
+        .eq("event_type", "test_data.removed"),
     ]);
 
   const names = new Map(
@@ -127,6 +136,14 @@ export default async function ActivityPage() {
   const requestOf = new Map<string, string>(
     [...orderRows, ...listingRows, ...enquiryRows].map((r) => [r.id, r.request_id as string]),
   );
+  const testRequests = new Map<string, string>();
+  for (const m of testMarkers ?? []) {
+    const d = (m.details ?? {}) as { item?: string; order_id?: string; listing_ids?: string[] };
+    if (!m.entity_id) continue;
+    testRequests.set(m.entity_id, d.item ?? "test request");
+    if (d.order_id) requestOf.set(d.order_id, m.entity_id);
+    for (const l of d.listing_ids ?? []) requestOf.set(l, m.entity_id);
+  }
   const ctx: Context = {
     requestOf,
     supplierNames: new Map(supplierRows.map((r) => [r.id, r.name as string])),
@@ -136,6 +153,8 @@ export default async function ActivityPage() {
   const requestIds = [...new Set(list.map((e) => requestIdOf(e, ctx)).filter(Boolean) as string[])];
   const requestRows = await lookup(supabase, "requests", "id, item", requestIds);
   for (const r of requestRows) ctx.requestItems.set(r.id, r.item as string);
+  const liveRequests = new Set(requestRows.map((r) => r.id));
+  for (const [id, item] of testRequests) if (!ctx.requestItems.has(id)) ctx.requestItems.set(id, item);
 
   return (
     <AppShell profile={profile} title="Activity">
@@ -167,11 +186,17 @@ export default async function ActivityPage() {
                   ? (names.get(e.actor_id) ?? "Unknown person")
                   : "System";
             const requestId = requestIdOf(e, ctx);
+            const isTest = requestId !== null && testRequests.has(requestId);
             return (
               <li key={e.id} className="px-4 py-3">
                 <p className="text-sm">
                   <span className="font-medium">{who}</span> ·{" "}
-                  {requestId && ctx.requestItems.has(requestId) ? (
+                  {isTest && (
+                    <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                      Test
+                    </span>
+                  )}
+                  {requestId && liveRequests.has(requestId) ? (
                     <Link href={`/requests/${requestId}`} className="hover:underline">
                       {describe(e, ctx)}
                     </Link>
