@@ -3,6 +3,7 @@
 # CUFC procurement system
 
 Spec: https://claude.ai/artifact/W2g2958H8gcGmwESUe9YQp (decisions, data model, flow). README.md has setup.
+Progress and decisions log: https://claude.ai/artifact/KEyfEKPrPMwYe5NREMeQJC. Check the roadmap there before starting work. Anything not on it follows the scope rule: fixes from testing are in, new ideas are parked until En Hao accepts them. Add a row to the decision log for each decision and update item status when work lands.
 
 ## Principles
 
