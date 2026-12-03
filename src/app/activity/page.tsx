@@ -70,6 +70,13 @@ function describe(e: AuditEvent, ctx: Context): string {
   if (e.event_type.includes(".status.")) {
     return `Moved ${thing}${suffix} to ${e.event_type.split(".status.")[1].replace(/_/g, " ")}`;
   }
+  const orderChanges = (e.details.changes ?? {}) as Record<string, { to?: unknown }>;
+  if (e.entity_table === "orders" && requestItem) {
+    if (orderChanges.payment_status?.to === "paid") return `Recorded the purchase of “${requestItem}”`;
+    if (orderChanges.payment_status?.to === "reimbursed") return `Marked “${requestItem}” repaid`;
+    if (orderChanges.delivery_status?.to === "received") return `Marked “${requestItem}” received`;
+    if (orderChanges.receipt_path || orderChanges.amount_paid_gbp) return `Corrected the purchase of “${requestItem}”`;
+  }
   const roleChange = (e.details.changes as { role?: { to?: string } } | undefined)?.role;
   if (e.entity_table === "profiles" && roleChange?.to) {
     return `Made ${ownName ?? "someone"} ${roleChange.to === "armourer" ? "an armourer" : `a ${roleChange.to}`}`;

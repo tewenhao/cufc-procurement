@@ -11,6 +11,7 @@ import {
   type ResearchOption,
 } from "./options";
 import { matchPriceItems, type PriceItem } from "./price-match";
+import { DELIVERY_ADDRESS } from "@/lib/club";
 
 // The research agent. It reads the web and proposes options; it never buys,
 // signs in anywhere or changes anything outside this app's database.
@@ -36,8 +37,6 @@ const MAX_PRICE_ROWS = 20;
 // Identical searches within this window reuse the earlier options.
 const REUSE_DAYS = 7;
 const DAILY_LIMIT = Number(process.env.RESEARCH_DAILY_LIMIT ?? 20);
-const DELIVERY_ADDRESS =
-  "University of Cambridge Sports Centre, Philippa Fawcett Drive, Cambridge CB3 0AS, United Kingdom";
 
 type RequestRow = {
   id: string;

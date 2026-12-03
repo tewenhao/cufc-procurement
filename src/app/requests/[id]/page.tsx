@@ -19,6 +19,9 @@ import {
 import { ActionButton, AutoRefresh, NoteForm } from "./controls";
 import { Shortlist } from "./shortlist";
 import { AgentNote } from "./agent-note";
+import { PurchaseForm } from "./purchase-form";
+import { markReceived, markReimbursed } from "./purchase-actions";
+import { DELIVERY_ADDRESS } from "@/lib/club";
 
 export const metadata: Metadata = { title: "Request" };
 
@@ -80,7 +83,7 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
     await Promise.all([
       supabase.from("listings").select("*").eq("request_id", id).order("found_at"),
       supabase.from("orders").select("*").eq("request_id", id).maybeSingle(),
-      supabase.from("profiles").select("id, full_name"),
+      supabase.from("profiles").select("id, full_name, role"),
       supabase.from("suppliers").select("id, name, is_favourite"),
     ]);
 
@@ -90,6 +93,9 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
   const listings = (listingRows ?? []) as Listing[];
   const order = (orderRow ?? null) as Order | null;
   const chosen = order ? listings.find((l) => l.id === order.listing_id) ?? null : null;
+  const payers = (people ?? [])
+    .filter((p) => p.role === "armourer" || p.role === "treasurer")
+    .map((p) => ({ id: p.id as string, name: p.full_name as string }));
 
   // Show the latest research run; earlier runs stay in the audit log.
   const since = request.research_started_at;
@@ -139,6 +145,11 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
       return "listing_id" in changes || "quantity" in changes;
     });
     choiceChangedAt = change ? (change.occurred_at as string) : null;
+  }
+  let receiptUrl: string | null = null;
+  if (isOfficer && order?.receipt_path) {
+    const { data: signed } = await supabase.storage.from("receipts").createSignedUrl(order.receipt_path, 600);
+    receiptUrl = signed?.signedUrl ?? null;
   }
   const others = shortlistRowsFor(listings, request.research_started_at).filter((l) => l.id !== chosen?.id);
   const isRequester = request.requester_id === profile.id;
@@ -424,17 +435,113 @@ export default async function RequestPage({ params }: PageProps<"/requests/[id]"
           )}
 
           {request.status === "approved" && (
-            <p className="pt-1 text-sm text-green-800">
-              {isArmourer
-                ? "Approved. Buy it from the supplier's site. Recording payment and receipts comes in the next update."
-                : "Approved. An armourer will order it."}
-            </p>
+            <div className="space-y-3 border-t border-neutral-100 pt-3 text-sm">
+              {order.payment_status === "unpaid" ? (
+                isArmourer ? (
+                  <>
+                    <p className="text-green-800">
+                      Approved. Buy it on the supplier&apos;s site
+                      {chosen.url ? (
+                        <>
+                          {" "}
+                          (
+                          <a href={chosen.url} target="_blank" rel="noreferrer" className="underline">
+                            open the listing
+                          </a>
+                          )
+                        </>
+                      ) : null}
+                      , then record it here.
+                    </p>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg bg-neutral-50 p-3">
+                      <dt className="text-neutral-500">Quantity</dt>
+                      <dd>{order.quantity}</dd>
+                      <dt className="text-neutral-500">Deliver to</dt>
+                      <dd>{DELIVERY_ADDRESS}</dd>
+                      <dt className="text-neutral-500">Recipient</dt>
+                      <dd>{profile.delivery_name || profile.full_name}</dd>
+                    </dl>
+                    <PurchaseForm
+                      requestId={id_}
+                      estimate={Math.round(chosen.landed_unit_gbp * order.quantity * 100) / 100}
+                      payers={payers}
+                      defaultPayerId={profile.id}
+                    />
+                  </>
+                ) : (
+                  <p className="text-green-800">Approved. An armourer will order it.</p>
+                )
+              ) : (
+                <div className="space-y-1">
+                  <p>
+                    <span className="font-medium">Paid</span>{" "}
+                    {order.amount_paid_gbp !== null ? gbp.format(order.amount_paid_gbp) : ""} by{" "}
+                    {order.payer_id ? (names.get(order.payer_id) ?? "someone") : "someone"}
+                    {order.paid_at ? ` on ${timeFmt.format(new Date(order.paid_at))}` : ""}
+                    {receiptUrl && (
+                      <>
+                        {" · "}
+                        <a href={receiptUrl} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+                          View receipt
+                        </a>
+                      </>
+                    )}
+                  </p>
+                  {order.payment_status === "reimbursed" ? (
+                    <p>
+                      <span className="font-medium">Repaid</span>
+                      {order.reimbursed_by ? ` by ${names.get(order.reimbursed_by) ?? "the treasurer"}` : ""}
+                      {order.reimbursed_at ? ` on ${timeFmt.format(new Date(order.reimbursed_at))}` : ""}
+                    </p>
+                  ) : isTreasurer ? (
+                    <ActionButton
+                      action={markReimbursed.bind(null, id_)}
+                      label={`Mark repaid to ${order.payer_id ? (names.get(order.payer_id) ?? "the payer") : "the payer"}`}
+                      variant="primary"
+                      confirm={`Have you repaid ${order.amount_paid_gbp !== null ? gbp.format(order.amount_paid_gbp) : "it"} to ${order.payer_id ? (names.get(order.payer_id) ?? "the payer") : "the payer"}?`}
+                    />
+                  ) : (
+                    <p className="text-neutral-600">Waiting for the treasurer to repay it.</p>
+                  )}
+                </div>
+              )}
+
+              {order.payment_status !== "unpaid" && (
+                <div className="space-y-1">
+                  {order.delivery_status === "received" ? (
+                    <p>
+                      <span className="font-medium">Received</span>
+                      {order.received_by ? ` by ${names.get(order.received_by) ?? "someone"}` : ""}
+                      {order.received_at ? ` on ${timeFmt.format(new Date(order.received_at))}` : ""}
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-neutral-600">Ordered. Waiting for delivery.</p>
+                      {isOfficer && (
+                        <ActionButton
+                          action={markReceived.bind(null, id_)}
+                          label="Mark received"
+                          variant="ghost"
+                          confirm="Has it arrived?"
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {order.payment_status === "reimbursed" && order.delivery_status === "received" && (
+                <p className="font-medium text-green-800">Done: bought, repaid and received.</p>
+              )}
+            </div>
           )}
         </section>
       )}
 
       {/* Cancel an open request */}
-      {isArmourer && ["researching", "shortlisted", "awaiting_approval", "approved", "rejected"].includes(request.status) && (
+      {isArmourer &&
+        ["researching", "shortlisted", "awaiting_approval", "approved", "rejected"].includes(request.status) &&
+        (!order || order.payment_status === "unpaid") && (
         <ActionButton
           action={cancelRequest.bind(null, id_)}
           label="Cancel request"

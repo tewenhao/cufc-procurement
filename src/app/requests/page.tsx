@@ -4,19 +4,13 @@ import { AppShell } from "@/components/app-shell";
 import { StatusBadge, gbp } from "@/components/status-badge";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { OPEN_STATUSES, type ProcurementRequest, type Profile, type RequestStatus } from "@/lib/types";
+import { approvedStep, isFinished, needsMe, orderOf } from "@/lib/stage";
+import type { ProcurementRequest } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Requests" };
 
 const VIEWS = { open: "Open", done: "Finished", all: "All" } as const;
 type View = keyof typeof VIEWS;
-
-// What each role should act on first.
-const NEEDS_ME: Record<Profile["role"], RequestStatus[]> = {
-  armourer: ["suggested", "shortlisted", "approved", "rejected"],
-  treasurer: ["awaiting_approval"],
-  member: [],
-};
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
@@ -26,23 +20,26 @@ export default async function RequestsPage({ searchParams }: PageProps<"/request
   const view: View = params.view === "done" || params.view === "all" ? params.view : "open";
 
   const supabase = await createClient();
-  let query = supabase
+  const query = supabase
     .from("requests")
-    .select("id, kind, requester_id, item, quantity, budget_gbp, needed_by, status, created_at")
+    .select(
+      "id, kind, requester_id, item, quantity, budget_gbp, needed_by, status, created_at, orders(payment_status, delivery_status)",
+    )
     .order("created_at", { ascending: false })
-    .limit(200);
-  if (view === "open") query = query.in("status", OPEN_STATUSES);
-  if (view === "done") query = query.not("status", "in", `(${OPEN_STATUSES.join(",")})`);
+    .limit(300);
   const [{ data }, { data: people }] = await Promise.all([
     query,
     supabase.from("profiles").select("id, full_name"),
   ]);
-  const requests = (data ?? []) as ProcurementRequest[];
+  // Approved requests stay open until bought, repaid and received.
+  const requests = ((data ?? []) as (ProcurementRequest & { orders: unknown })[])
+    .map((r) => ({ ...r, order: orderOf(r.orders) }))
+    .filter((r) =>
+      view === "all" ? true : view === "done" ? isFinished(r.status, r.order) : !isFinished(r.status, r.order),
+    )
+    .map((r) => ({ ...r, mine: needsMe(profile.role, r.status, r.order) }));
   const names = new Map((people ?? []).map((p) => [p.id as string, p.full_name as string]));
-  const mine = NEEDS_ME[profile.role];
-  const sorted = [...requests].sort(
-    (a, b) => Number(mine.includes(b.status)) - Number(mine.includes(a.status)),
-  );
+  const sorted = [...requests].sort((a, b) => Number(b.mine) - Number(a.mine));
 
   return (
     <AppShell
@@ -80,14 +77,19 @@ export default async function RequestsPage({ searchParams }: PageProps<"/request
               <Link
                 href={`/requests/${r.id}`}
                 className={`card block hover:border-brand-600 ${
-                  mine.includes(r.status) ? "border-brand-600/40 ring-1 ring-brand-100" : ""
+                  r.mine ? "border-brand-600/40 ring-1 ring-brand-100" : ""
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <p className="font-medium">
                     {r.item} <span className="font-normal text-neutral-500">× {r.quantity}</span>
                   </p>
-                  <StatusBadge status={r.status} />
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <StatusBadge status={r.status} />
+                    {r.status === "approved" && approvedStep(r.order) && (
+                      <span className="text-xs text-neutral-600">{approvedStep(r.order)}</span>
+                    )}
+                  </span>
                 </div>
                 <p className="mt-1 text-sm text-neutral-600">
                   {[
@@ -99,7 +101,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/request
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
-                {mine.includes(r.status) && (
+                {r.mine && (
                   <p className="mt-1 text-xs font-medium text-brand-700">Needs you</p>
                 )}
               </Link>

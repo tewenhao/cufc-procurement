@@ -62,6 +62,14 @@ select pg_temp.act(:'E', $$update orders set payment_status='reimbursed'$$, true
 select pg_temp.act(:'A', $$update orders set payment_status='reimbursed'$$) as treasurer_reimburses;
 select pg_temp.act(:'E', $$update orders set delivery_status='received'$$) as received;
 select payment_status, reimbursed_by = :'A'::uuid as reimb_by_ali, delivery_status, received_by = :'E'::uuid as recv_by_enhao from orders;
+-- a repaid payment is final; received stays with whoever marked it
+select pg_temp.act(:'E', $$update orders set amount_paid_gbp=1$$, true) as reimbursed_amount_locked;
+select pg_temp.act(:'A', $$update orders set receipt_path='receipts/other.pdf'$$, true) as reimbursed_receipt_locked;
+select pg_temp.act(:'A', $$update orders set payment_status='paid'$$, true) as reimbursed_not_undone;
+select pg_temp.act(:'A', $$update orders set delivery_status='received'$$) as received_again_is_noop;
+select received_by = :'E'::uuid as still_received_by_enhao from orders;
+select file_size_limit = 10485760 and 'application/pdf' = any(allowed_mime_types) as receipt_bucket_limits from storage.buckets where id = 'receipts';
+select pg_temp.act(:'E', $$update requests set status='cancelled' where status='approved'$$, true) as paid_request_not_cancelled;
 
 -- visibility
 select pg_temp.act(:'R', $q$do $x$ begin if (select count(*) from audit_events) <> 0 then raise exception 'member sees audit'; end if; if (select count(*) from requests) <> 1 then raise exception 'member cannot see approved'; end if; end $x$$q$) as member_visibility;

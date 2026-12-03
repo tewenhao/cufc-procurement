@@ -165,5 +165,15 @@ export type Order = {
   submitted_at: string;
   approved_by: string | null;
   approved_at: string | null;
+  payer_id: string | null;
+  amount_paid_gbp: number | null;
+  receipt_path: string | null;
+  paid_at: string | null;
+  payment_status: "unpaid" | "paid" | "reimbursed";
+  reimbursed_by: string | null;
+  reimbursed_at: string | null;
+  delivery_status: "not_ordered" | "ordered" | "received";
+  received_by: string | null;
+  received_at: string | null;
   updated_at: string;
 };

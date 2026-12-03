@@ -2,31 +2,29 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import type { Profile, RequestStatus } from "@/lib/types";
+import { needsMe, orderOf } from "@/lib/stage";
+import { OPEN_STATUSES, type Profile, type RequestStatus } from "@/lib/types";
 
-// What each role should act on first.
-const NEEDS: Record<Profile["role"], { statuses: RequestStatus[]; label: string }> = {
-  armourer: {
-    statuses: ["suggested", "shortlisted", "approved", "rejected"],
-    label: "waiting for you to triage, pick, buy or revise",
-  },
-  treasurer: { statuses: ["awaiting_approval"], label: "waiting for your approval" },
-  member: { statuses: [], label: "" },
+// What the Requests tile says when something is waiting on you.
+const NEEDS_LABEL: Record<Profile["role"], string> = {
+  armourer: "waiting for you to triage, pick, buy, receive or revise",
+  treasurer: "waiting for you to approve or repay",
+  member: "",
 };
 
 export default async function HomePage() {
   const profile = await requireProfile();
   const officer = profile.role === "armourer" || profile.role === "treasurer";
-  const needs = NEEDS[profile.role];
-
   let waiting = 0;
-  if (needs.statuses.length) {
+  if (officer) {
     const supabase = await createClient();
-    const { count } = await supabase
+    const { data } = await supabase
       .from("requests")
-      .select("id", { count: "exact", head: true })
-      .in("status", needs.statuses);
-    waiting = count ?? 0;
+      .select("status, orders(payment_status, delivery_status)")
+      .in("status", OPEN_STATUSES);
+    waiting = (data ?? []).filter((r) =>
+      needsMe(profile.role, r.status as RequestStatus, orderOf(r.orders)),
+    ).length;
   }
 
   const tiles = [
@@ -35,7 +33,7 @@ export default async function HomePage() {
       title: "Requests",
       body:
         waiting > 0
-          ? `${waiting} ${needs.label}.`
+          ? `${waiting} ${NEEDS_LABEL[profile.role]}.`
           : profile.role === "armourer"
             ? "Ask for kit and pick from researched options."
             : "Suggest kit the club needs and see what's been ordered.",
