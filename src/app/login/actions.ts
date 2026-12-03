@@ -48,11 +48,17 @@ async function sendCode(formData: FormData): Promise<LoginState> {
 
   if (error) {
     const notAdded = /signups not allowed|not found|not allowed/i.test(error.message);
+    // Supabase's built-in email only sends a few sign-in emails an hour
+    // for the whole app, until a proper email service is set up.
+    const rateLimited =
+      error.status === 429 || error.code === "over_email_send_rate_limit" || /rate limit/i.test(error.message);
     return {
       step: "email",
       error: notAdded
         ? "That email hasn't been added yet. Ask an armourer or the treasurer to add you."
-        : "Couldn't send the email. Wait a minute and try again.",
+        : rateLimited
+          ? "Too many sign-in emails have been sent in the last hour. Try again later, or use a code from an earlier email if you still have one."
+          : "Couldn't send the email. Wait a minute and try again.",
     };
   }
   return { step: "code", email };
