@@ -94,6 +94,9 @@ alter table audit_events disable trigger audit_events_no_update;
 update audit_events set details = '{"tampered":true}' where id = 5;
 alter table audit_events enable trigger audit_events_no_update;
 select public.verify_audit_chain() as broken_at_after_tamper;
+-- the migration's terms cover today; replace them with one test term
+select count(*) = 3 as academic_year_terms_seeded from terms;
+delete from terms;
 insert into terms(name, starts_on, ends_on) values ('Test term', current_date - 10, current_date + 10);
 select name, spent_gbp, orders_paid from term_spend;
 
@@ -169,3 +172,11 @@ select user_id = '00000000-0000-0000-0000-0000000000a1' and count(*) over () = 1
 select pg_temp.act(:'R', $$delete from push_subscriptions$$) as member_cannot_delete_others;
 select count(*) = 1 as still_there from push_subscriptions;
 select public.verify_audit_chain() = 5 as audit_chain_unchanged_by_push;
+
+-- terms: officers manage them; they can't overlap; members can't change them
+select pg_temp.act(:'A', $$insert into terms(name, starts_on, ends_on) values ('Overlap', current_date, current_date + 30)$$, true) as overlapping_term_blocked;
+select pg_temp.act(:'A', $$insert into terms(name, starts_on, ends_on) values ('Next term', current_date + 11, current_date + 60)$$) as treasurer_adds_term;
+select pg_temp.act(:'E', $$update terms set starts_on = current_date + 5 where name = 'Next term'$$, true) as edit_into_overlap_blocked;
+select pg_temp.act(:'R', $$insert into terms(name, starts_on, ends_on) values ('Member term', current_date + 100, current_date + 120)$$, true) as member_adds_term;
+select pg_temp.act(:'E', $$delete from terms where name = 'Next term'$$) as armourer_removes_term;
+select count(*) = 1 as one_term_left from terms;

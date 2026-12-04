@@ -177,3 +177,12 @@ export type Order = {
   received_at: string | null;
   updated_at: string;
 };
+
+// A spend period. Terms don't overlap; spend is counted by the UK date a
+// purchase was paid.
+export type Term = {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+};

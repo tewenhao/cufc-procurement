@@ -8,6 +8,7 @@ const NAV: NavItem[] = [
   { href: "/", label: "Home" },
   { href: "/requests", label: "Requests" },
   { href: "/suppliers", label: "Suppliers" },
+  { href: "/spend", label: "Spend", roles: ["armourer", "treasurer"] },
   { href: "/people", label: "People", roles: ["armourer", "treasurer"] },
   { href: "/activity", label: "Activity", roles: ["armourer", "treasurer"] },
 ];

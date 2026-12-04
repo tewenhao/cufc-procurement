@@ -21,6 +21,7 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - Members see a short version of the agent's reasoning; armourers and the treasurer see the full note, price workings and evidence.
 - The shortlist sorts by match or price and filters by region, stock and starred suppliers. Armourers pick an option and quantity and send it to the treasurer, who approves or rejects with a reason.
 - Push notifications (no email): each person turns them on per device from Home. On iPhone the app must be added to the home screen first (iOS 16.4 or later). Who hears what: a member's suggestion → armourers; options ready → the requester (and armourers, for a suggestion); sent for approval → the treasurer; approved or rejected (with the reason) → the requester and the armourer who sent it; purchase recorded → the treasurer; repaid → whoever paid; received → the requester. Nobody is told about their own action. Every morning at 08:00 UTC, Vercel Cron reminds the treasurer of anything that has waited over a day, and armourers see "Waiting over a day for approval" on the request. A device that signs in to another account moves to that account. Without the VAPID keys below, the Notifications card stays hidden and nothing is sent.
+- Spend (officers): spending per term, worked out from recorded purchases by the UK date they were paid, with each purchase, who paid and whether they've been repaid, plus a total still to repay. There is no budget. Terms are set on the same page; they can't overlap, and purchases outside every term show under "Not in a term". 2026–27 starts with Michaelmas (1 Sep to 31 Dec), Lent (1 Jan to 31 Mar) and Easter (1 Apr to 31 Aug), back to back so vacation purchases count. Home shows this term's total.
 - Research runs after the response (`after()` with `maxDuration = 300`), so pages stay fast; the request page refreshes until results arrive and offers a retry if it stalls.
 
 ### Slice 1
@@ -33,7 +34,7 @@ Spec: [Armory procurement system: v1 spec](https://claude.ai/artifact/W2g2958H8g
 - Append-only, hash-chained audit log written by triggers, with a tamper check on the Activity page.
 - Installable as an app (PWA manifest and icons).
 
-Next: the termly spend tracker.
+All v1 items are built.
 
 ## Stack
 

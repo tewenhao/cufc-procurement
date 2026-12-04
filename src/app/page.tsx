@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { gbp } from "@/components/status-badge";
 import { NotificationsCard } from "./notifications-card";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { currentTermId, ukDay } from "@/lib/spend";
 import { needsMe, orderOf } from "@/lib/stage";
 import { OPEN_STATUSES, type Profile, type RequestStatus } from "@/lib/types";
 
@@ -17,15 +19,22 @@ export default async function HomePage() {
   const profile = await requireProfile();
   const officer = profile.role === "armourer" || profile.role === "treasurer";
   let waiting = 0;
+  let spendLine = "Spending per term, and what is still to repay.";
   if (officer) {
     const supabase = await createClient();
-    const { data } = await supabase
-      .from("requests")
-      .select("status, orders(payment_status, delivery_status)")
-      .in("status", OPEN_STATUSES);
+    const [{ data }, { data: terms }] = await Promise.all([
+      supabase
+        .from("requests")
+        .select("status, orders(payment_status, delivery_status)")
+        .in("status", OPEN_STATUSES),
+      supabase.from("term_spend").select("term_id, name, starts_on, ends_on, spent_gbp"),
+    ]);
     waiting = (data ?? []).filter((r) =>
       needsMe(profile.role, r.status as RequestStatus, orderOf(r.orders)),
     ).length;
+    const rows = (terms ?? []).map((t) => ({ ...t, id: t.term_id as string }));
+    const current = rows.find((t) => t.id === currentTermId(rows, ukDay(new Date())));
+    if (current) spendLine = `${gbp.format(Number(current.spent_gbp))} spent in ${current.name}.`;
   }
 
   const tiles = [
@@ -47,6 +56,13 @@ export default async function HomePage() {
       body: "Who we buy from. Starred suppliers are searched first.",
       highlight: false,
       show: true,
+    },
+    {
+      href: "/spend",
+      title: "Spend",
+      body: spendLine,
+      highlight: false,
+      show: officer,
     },
     {
       href: "/people",
