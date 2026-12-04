@@ -12,6 +12,9 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       tag: data.tag,
+      // A newer message about the same request replaces the old one; without
+      // renotify it would do so silently.
+      renotify: Boolean(data.tag),
       data: { url: data.url || "/" },
     }),
   );
